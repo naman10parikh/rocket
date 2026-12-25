@@ -1,3 +1,6 @@
+import { errorResult } from "../output.js";
+/** The lanes `--lane` accepts. The CLI passes the raw text, so an unknown one must stop here, not get Vercel's steps. */
+const LANES = ["vercel", "fly", "cloudflare", "railway"];
 /** Build the fastest-first hierarchy for the given lane, emitting GUARDS where the brain is unsure. */
 function hierarchy(lane, to) {
     const aliasTier = lane === "fly"
@@ -23,6 +26,9 @@ function hierarchy(lane, to) {
  */
 export function runRollback(opts) {
     const lane = opts.lane ?? "vercel";
+    if (!LANES.includes(lane)) {
+        return errorResult("rollback", `unknown --lane "${lane}" (use one of: ${LANES.join(", ")}); no plan was printed.`);
+    }
     const tiers = hierarchy(lane, opts.to);
     return {
         command: "rollback",

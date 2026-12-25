@@ -147,14 +147,18 @@ test("an unknown tool name degrades to isError, not a crash", async () => {
 // to logs/runs.jsonl — the gap a power-user found (MCP delta=0 vs CLI delta=1). One implementation, two
 // surfaces (log-decision.ts), so this asserts the trail fires on the MCP path too.
 test("tools/call rocket_verify appends a deploy-decision line to logs/runs.jsonl (§10 trail)", async () => {
-  const before = existsSync(RUNS_LOG) ? readFileSync(RUNS_LOG, "utf8").split("\n").filter((l) => l.trim()).length : 0;
+  // The other test files append to the same log while this one runs, so only this fixture's lines are counted
+  const own = () =>
+    (existsSync(RUNS_LOG) ? readFileSync(RUNS_LOG, "utf8").split("\n") : [])
+      .filter((l) => l.includes("stale-sha-fixture"))
+      .map((l) => JSON.parse(l) as { command: string; decision: string });
+  const before = own().length;
   await rpc([
     { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "rocket_verify", arguments: { target: STALE_SHA_FIXTURE } } },
   ]);
-  const after = existsSync(RUNS_LOG) ? readFileSync(RUNS_LOG, "utf8").split("\n").filter((l) => l.trim()).length : 0;
-  assert.equal(after - before, 1, "exactly one runs.jsonl line was appended by the MCP verify call");
-  const lastLine = readFileSync(RUNS_LOG, "utf8").split("\n").filter((l) => l.trim()).pop()!;
-  const entry = JSON.parse(lastLine) as { command: string; decision: string };
+  const after = own();
+  assert.equal(after.length - before, 1, "exactly one runs.jsonl line was appended by the MCP verify call");
+  const entry = after[after.length - 1]!;
   assert.equal(entry.command, "verify", "the appended line is a verify decision");
   assert.equal(entry.decision, "NO-GO", "the stale-sha fixture is correctly logged NO-GO (prime directive)");
 });

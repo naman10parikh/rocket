@@ -19,7 +19,8 @@
 function shaEquals(a, b) {
     const x = a.trim().toLowerCase();
     const y = b.trim().toLowerCase();
-    if (x.length === 0 || y.length === 0)
+    // empty, or a placeholder such as "unknown" or "undefined", is not a SHA: two equal placeholders prove nothing.
+    if (!/^[0-9a-f]+$/.test(x) || !/^[0-9a-f]+$/.test(y))
         return false;
     // a build stamp may carry the short SHA while HEAD is full (or vice-versa) — prefix match both ways.
     const [shorter, longer] = x.length <= y.length ? [x, y] : [y, x];
