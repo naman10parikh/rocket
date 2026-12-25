@@ -126,6 +126,39 @@ test("component: GET /api/evals exposes the HOUSE-LAW-2 grid (gate + tasks + reg
   }
 });
 
+test("component: /api/evals shows a failing task the baseline has not seen", async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "cockpit-evals-"));
+  for (const d of ["web", "eval"]) mkdirSync(join(dir, d));
+  copyFileSync(API, join(dir, "web", "api.js"));
+  writeFileSync(join(dir, "package.json"), '{"type":"module"}');
+  writeFileSync(join(dir, "eval", "baseline.json"), JSON.stringify({ gate: "no-regression", scores: { G1: 1, G2: 0 } }));
+  writeFileSync(
+    join(dir, "eval", "run.mjs"),
+    'process.stdout.write(JSON.stringify({ passRate: 0.67, failures: [{ id: "G99", file: "g99.yml" }] })); process.exitCode = 1;\n'
+  );
+  const child = spawn(process.execPath, [join(dir, "web", "api.js")], {
+    env: { ...process.env, ROCKET_COCKPIT_PORT: "7833" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      child.stdout.once("data", resolve); // the banner prints once it listens
+      child.once("exit", () => reject(new Error("fixture cockpit exited")));
+    });
+    const body = await (await fetch("http://127.0.0.1:7833/api/evals")).json();
+    const row = (id) => body.tasks.find((t) => t.id === id);
+    assert.deepEqual(row("G99"), { id: "G99", baseline: null, live: 0, delta: null, result: "FAIL" });
+    assert.deepEqual(row("G2"), { id: "G2", baseline: 0, live: 1, delta: 1, result: "PASS" });
+    assert.equal(row("G1").delta, 0);
+    assert.equal(body.ciBlocking, false);
+  } finally {
+    child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ── view 4: ask the employee — BM25 cited answer ──────────────────────────────
 test("component: GET /api/ask returns cited brain hits for a release-engineering term", async () => {
   const res = await fetch(BASE + "/api/ask?q=" + encodeURIComponent("rollback hierarchy"));
@@ -138,7 +171,52 @@ test("component: GET /api/ask returns cited brain hits for a release-engineering
   assert.match(top.path, /^brain\//, "the citation points at a brain/ artifact");
 });
 
+test("component: /api/ask keeps a passage that holds a markdown rule", async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "cockpit-rule-"));
+  for (const d of ["web", "scripts", "brain"]) mkdirSync(join(dir, d));
+  copyFileSync(API, join(dir, "web", "api.js"));
+  copyFileSync(join(HERE, "..", "..", "scripts", "memory-search.sh"), join(dir, "scripts", "memory-search.sh"));
+  writeFileSync(join(dir, "package.json"), '{"type":"module"}');
+  writeFileSync(join(dir, "brain", "A.md"), "# A\n\n---\n\n## Zebra lane\nKeep the stripe.\n");
+  const child = spawn(process.execPath, [join(dir, "web", "api.js")], {
+    env: { ...process.env, ROCKET_COCKPIT_PORT: "7832" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      child.stdout.once("data", resolve); // the banner prints once it listens
+      child.once("exit", () => reject(new Error("fixture cockpit exited")));
+    });
+    const body = await (await fetch("http://127.0.0.1:7832/api/ask?q=Zebra")).json();
+    assert.equal(body.hits.length, 1);
+    assert.match(body.hits[0].context, /## Zebra lane\nKeep the stripe\./, "the cited passage is served");
+    assert.doesNotMatch(body.hits[0].context, /matching files/, "the search footer is not part of the passage");
+  } finally {
+    child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ── FAILURE PATHS — the component's error contract (the part a happy-path test misses) ──
+test("component: the search shows the best line even when the first word is not in the file", async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "cockpit-first-word-"));
+  try {
+    for (const d of ["scripts", "brain"]) mkdirSync(join(dir, d));
+    const script = join(dir, "scripts", "memory-search.sh");
+    copyFileSync(join(HERE, "..", "..", "scripts", "memory-search.sh"), script);
+    writeFileSync(join(dir, "brain", "A.md"), "# A\n\nA rollback note.\n\n\n\n\nThe Rollback ORDER is flag first.\n");
+    const out = execFileSync("bash", [script, "what's the rollback order", "--brain-only"], { encoding: "utf8" });
+    assert.match(out, /The Rollback ORDER is flag first\./, "the line with the most query terms is shown");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("component(failure): unknown brain slug → 404, never 500, never a fabricated page", async () => {
   const res = await fetch(BASE + "/api/brain/" + encodeURIComponent("no-such-artifact-xyz"));
   assert.equal(res.status, 404, "a missing artifact is a 404 (the view never invents a page)");
@@ -151,6 +229,20 @@ test("component(failure): /api/ask with no q → 400 (explicit bad request, not 
   assert.equal(res.status, 400, "missing ?q= is a 400, not a silent empty 200");
   const body = await res.json();
   assert.match(body.error, /missing/i);
+});
+
+test("component(failure): a request for another host name is refused", async () => {
+  const { get } = await import("node:http"); // fetch cannot set Host
+  const status = (host) =>
+    new Promise((resolve, reject) => {
+      get({ host: "127.0.0.1", port: PORT, path: "/api/runs", headers: { Host: host } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on("error", reject);
+    });
+  assert.equal(await status(`rebind.example.test:${PORT}`), 403, "a foreign host name must not read the audit trail");
+  assert.equal(await status(`localhost:${PORT}`), 200, "localhost still works");
+  assert.equal(await status(`127.0.0.1:${PORT}`), 200, "the printed address still works");
 });
 
 test("component(failure): path-traversal asset request → 404 (path-confinement allow-list holds)", async () => {

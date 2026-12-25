@@ -11,6 +11,7 @@
  * The append-only GO/NO-GO + method trail is component 10 / E2.
  */
 import type { CommandResult } from "../output.js";
+import { errorResult } from "../output.js";
 
 export interface RollbackOptions {
   readonly target: string;
@@ -27,6 +28,9 @@ interface RollbackTier {
   readonly speed: string;
   readonly mechanism: string;
 }
+
+/** The lanes `--lane` accepts. The CLI passes the raw text, so an unknown one must stop here, not get Vercel's steps. */
+const LANES: readonly string[] = ["vercel", "fly", "cloudflare", "railway"];
 
 /** Build the fastest-first hierarchy for the given lane, emitting GUARDS where the brain is unsure. */
 function hierarchy(lane: string, to?: string): RollbackTier[] {
@@ -56,6 +60,9 @@ function hierarchy(lane: string, to?: string): RollbackTier[] {
  */
 export function runRollback(opts: RollbackOptions): CommandResult {
   const lane = opts.lane ?? "vercel";
+  if (!LANES.includes(lane)) {
+    return errorResult("rollback", `unknown --lane "${lane}" (use one of: ${LANES.join(", ")}); no plan was printed.`);
+  }
   const tiers = hierarchy(lane, opts.to);
   return {
     command: "rollback",

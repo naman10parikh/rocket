@@ -159,8 +159,13 @@ if (invokedDirectly) {
     candidateScores = (raw as Baseline).scores ?? (raw as Scores);
   } else {
     const r = spawnSync("node", [join(EVAL_DIR, "run.mjs"), "--json"], { cwd: REPO_ROOT, encoding: "utf8" });
+    // A run that crashed prints nothing. That is no verdict, never an all-pass candidate.
+    if (!r.stdout) {
+      process.stderr.write(`gate: the golden-task run gave no result: ${(r.stderr || r.error?.message || "").slice(0, 400)}\n`);
+      process.exit(2);
+    }
     // build a candidate scores map from the live run (pass→1, fail→0).
-    const out = JSON.parse(r.stdout || "{}") as { failures?: Array<{ id?: string }> };
+    const out = JSON.parse(r.stdout) as { failures?: Array<{ id?: string }> };
     candidateScores = {};
     for (const id of Object.keys(baseline.scores)) candidateScores[id] = 1.0;
     for (const f of out.failures ?? []) if (f.id) candidateScores[f.id] = 0.0;

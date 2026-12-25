@@ -73,7 +73,17 @@ export function detect(target, lane) {
             framework = "node";
         }
     }
-    return { framework, packageManager, lane };
+    return { framework, packageManager, pnpmPinned: pinsPnpm(target), lane };
+}
+/** Does the target's package.json pin a pnpm version in its `packageManager` field? */
+function pinsPnpm(target) {
+    try {
+        const pkg = JSON.parse(readFileSync(join(target, "package.json"), "utf8"));
+        return typeof pkg?.packageManager === "string" && pkg.packageManager.startsWith("pnpm@");
+    }
+    catch {
+        return false;
+    }
 }
 // Every action the generated workflow uses, pinned to the full commit SHA its tag pointed at (looked up
 // once with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`), with the tag as a trailing comment.
@@ -86,13 +96,17 @@ const PNPM_SETUP = "pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 #
  * The Vercel-lane workflow has a `push: main` deploy job AND a `pull_request` preview job (so a 2nd commit
  * on a PR triggers a preview — X1's acceptance assertion). Returns the workflow YAML text.
  */
-export function generateWorkflow(detected, strategy) {
+export function generateWorkflow(detected, strategy, npmLocked = true) {
     const pm = detected.packageManager;
-    const installCmd = pm === "pnpm" ? "pnpm install --frozen-lockfile" : pm === "yarn" ? "yarn install --frozen-lockfile" : "npm ci";
+    // `npm ci` and setup-node's npm cache both fail without an npm lockfile, so an unlocked repo gets neither.
+    const installCmd = pm === "pnpm" ? "pnpm install --frozen-lockfile" : pm === "yarn" ? "yarn install --frozen-lockfile" : npmLocked ? "npm ci" : "npm install";
     const buildCmd = pm === "pnpm" ? "pnpm build" : pm === "yarn" ? "yarn build" : "npm run build";
     // pnpm needs a setup step; npm/yarn ship with setup-node's cache.
-    const pnpmSetup = pm === "pnpm" ? `      - uses: ${PNPM_SETUP}\n        with:\n          version: 9\n` : "";
-    const cacheLine = pm === "pnpm" ? "          cache: pnpm" : pm === "yarn" ? "          cache: yarn" : "          cache: npm";
+    // the action fails when `version` and package.json's `packageManager` differ, so a pinned repo gets no `version`.
+    const pnpmVersion = detected.pnpmPinned ? "" : "        with:\n          version: 9\n";
+    const pnpmSetup = pm === "pnpm" ? `      - uses: ${PNPM_SETUP}\n${pnpmVersion}` : "";
+    const npmCacheLine = npmLocked ? "          cache: npm" : "          package-manager-cache: false";
+    const cacheLine = pm === "pnpm" ? "          cache: pnpm" : pm === "yarn" ? "          cache: yarn" : npmCacheLine;
     // Vercel default lane. Deploy on push:main (Git-integration-shaped — production), preview on pull_request.
     // actions are SHA-pinned with the tag in a trailing comment (actionlint-clean, and rocket audit passes).
     // Comments encode HOUSE LAW 1 (strategy) + HOUSE LAW 3 (one-push, Git integration).
@@ -207,9 +221,14 @@ export function runWireLoop(opts) {
     }
     // 1 · detect
     const detected = detect(opts.target, opts.lane);
+    if (detected.framework === "unknown") {
+        // the detect gate: nothing to build was found, so stop before any file is replaced.
+        return { ok: false, steps: [{ step: "detect", ok: false, detail: `no package.json or Next.js config in ${opts.target}, so nothing was written` }] };
+    }
     results.push({ step: "detect", ok: true, detail: `framework=${detected.framework}, pm=${detected.packageManager}, lane=${detected.lane}` });
     // 2 · generate (atomic write)
-    const workflowYaml = generateWorkflow(detected, opts.strategy);
+    const npmLocked = ["package-lock.json", "npm-shrinkwrap.json"].some((f) => existsSync(join(opts.target, f)));
+    const workflowYaml = generateWorkflow(detected, opts.strategy, npmLocked);
     const deployConfig = generateDeployConfig(detected);
     let written;
     try {

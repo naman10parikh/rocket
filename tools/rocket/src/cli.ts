@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 
 import { loadDotenv } from "./load-env.js";
 import { emit, errorResult } from "./output.js";
@@ -47,6 +47,13 @@ function readVersion(): string {
 // contract. Without this, `doctor` falsely reported keys missing and the E2B sandbox silently fell to
 // local-fallback despite the key being present (T-user/CP123-B fix). Never prints a value (D7).
 loadDotenv();
+
+/** Parse a number flag. A bad or empty value is refused: "30d" would drop the age limit, and "" would set the floor to 0. */
+function numberFlag(value: string): number {
+  const n = Number(value);
+  if (value.trim() === "" || !Number.isFinite(n) || n < 0) throw new InvalidArgumentError("It must be a number, 0 or more.");
+  return n;
+}
 
 const program = new Command();
 
@@ -119,7 +126,7 @@ program
   .description("gate agent/prompt changes on regression vs a rolling baseline + an absolute floor (dual threshold); noSelfGrading")
   .option("--baseline <ref>", "the rolling-baseline ref/file (default eval/baseline.json)")
   .option("--candidate <file>", "an explicit candidate scores file (else re-run the golden tasks live)")
-  .option("--floor <n>", "absolute floor (default 0.8)", (v) => Number(v))
+  .option("--floor <n>", "absolute floor (default 0.8)", numberFlag)
   .option("--seed-baseline", "run the deterministic golden tasks once and write the committed baseline (E1d)")
   .option("--json", "machine-readable JSON output")
   .action((opts) => {
@@ -145,7 +152,7 @@ preview
   .command("reap")
   .description("print the clean-up plan for leaked preview environments (list orphans FIRST — never blind-delete). PLAN-ONLY: lists and deletes nothing itself")
   .requiredOption("--repo <repo>", "the repo whose preview envs to reap")
-  .option("--older-than <days>", "only reap previews older than N days", (v) => Number(v))
+  .option("--older-than <days>", "only reap previews older than N days", numberFlag)
   .option("--json", "machine-readable JSON output")
   .action((opts) => {
     const r = runPreviewReap({ repo: opts.repo, olderThanDays: opts.olderThan });

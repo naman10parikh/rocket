@@ -113,19 +113,21 @@ function readEvalGrid(liveJson) {
       /* fall through to empty baseline */
     }
   }
-  const failedIds = new Set((liveJson?.failures ?? []).map((f) => f.id).filter(Boolean));
-  const tasks = Object.keys(baseline.scores || {})
+  const failedIds = new Set((liveJson?.failures ?? []).map((f) => f.id ?? f.file).filter(Boolean));
+  const scores = baseline.scores || {};
+  // a failing task the baseline has not seen yet still gets a row, or the grid would hide a red CI
+  const tasks = [...new Set([...Object.keys(scores), ...failedIds])]
     .sort()
     .map((id) => {
-      const baselineScore = baseline.scores[id];
+      const baselineScore = scores[id] ?? null;
       const failedNow = failedIds.has(id);
       // grid renders current verdict; with no live run there is no verdict, so never copy the baseline as a PASS
-      const liveScore = !liveJson ? null : failedNow ? 0 : baselineScore;
+      const liveScore = !liveJson ? null : failedNow ? 0 : 1; // golden tasks are binary (eval/run.mjs)
       return {
         id,
         baseline: baselineScore,
         live: liveScore,
-        delta: liveJson ? liveScore - baselineScore : null, // <0 ⇒ regression (the gate's reason to fail)
+        delta: liveJson && baselineScore !== null ? liveScore - baselineScore : null, // <0 ⇒ regression (the gate's reason to fail)
         result: !liveJson ? "NOT RUN" : failedNow ? "FAIL" : "PASS",
       };
     });
@@ -180,14 +182,18 @@ function parseMemorySearch(stdout) {
       continue;
     }
     if (!cur) continue;
-    if (line.trim() === "---") {
-      inContext = !inContext;
+    if (!inContext) {
+      inContext = line.trim() === "---";
       continue;
     }
-    if (inContext) cur.context.push(line.replace(/^ {4}/, ""));
+    cur.context.push(line.replace(/^ {4}/, ""));
   }
   if (cur) hits.push(cur);
-  return hits.map((h) => ({ ...h, context: h.context.join("\n").trim() }));
+  // the passage may hold its own "---" rules, so only the LAST one before the next hit closes it
+  return hits.map((h) => {
+    const end = h.context.lastIndexOf("---");
+    return { ...h, context: (end === -1 ? h.context : h.context.slice(0, end)).join("\n").trim() };
+  });
 }
 
 function ask(query) {
@@ -224,6 +230,9 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`); // throws on a path like "//", so it stays inside the try
     const path = url.pathname;
+    // a page on another domain can point its DNS at 127.0.0.1; its requests still carry that domain as Host
+    const host = (req.headers.host || "").replace(/:\d+$/, "").toLowerCase();
+    if (host !== "localhost" && host !== "127.0.0.1") return sendText(res, 403, "forbidden host");
     if (path === "/api/brain") return sendJson(res, 200, { files: listBrain() });
     if (path.startsWith("/api/brain/")) {
       const slug = decodeURIComponent(path.slice("/api/brain/".length));

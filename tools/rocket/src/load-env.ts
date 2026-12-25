@@ -33,13 +33,11 @@ function findRepoRoot(startDir: string): string {
   return startDir;
 }
 
-/** Strip one layer of matching surrounding single or double quotes from a raw value. */
+/** Strip one layer of matching quotes, and a trailing ` # comment`. A `#` inside quotes or inside a word is kept. */
 function unquote(raw: string): string {
-  const v = raw.trim();
-  if (v.length >= 2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))) {
-    return v.slice(1, -1);
-  }
-  return v;
+  const quoted = /^\s*(["'])(.*?)\1\s*(?:\s#.*)?$/.exec(raw);
+  if (quoted) return quoted[2];
+  return raw.replace(/\s#.*$/, "").trim();
 }
 
 /**

@@ -169,7 +169,13 @@ const TOOLS: readonly ToolDef[] = [
     run: (a) => {
       const target = str(a, "target");
       if (!target) return errorResult("verify", "missing required arg: target");
-      return runVerify({ target, sha: str(a, "expectedSha"), deployedSha: str(a, "deployedSha") });
+      // An empty SHA is a failed lookup, not a missing arg: pass it on as the CLI does, so the recorded SHA in
+      // deployed.json never stands in for it (never GO under uncertainty).
+      return runVerify({
+        target,
+        sha: a["expectedSha"] === "" ? "" : str(a, "expectedSha"),
+        deployedSha: a["deployedSha"] === "" ? "" : str(a, "deployedSha"),
+      });
     },
   },
   {
@@ -249,7 +255,8 @@ const TOOL_BY_NAME = new Map<string, ToolDef>(TOOLS.map((t) => [t.name, t]));
 
 /**
  * Check the given args against the tool's own inputSchema. A wrong type or an unknown enum value is refused, never
- * dropped: a dropped `dryRun: "true"` would run a real wire. Null and "" count as not given, as `str` treats them.
+ * dropped: a dropped `dryRun: "true"` would run a real wire. Null and "" count as not given, as `str` treats them,
+ * except that rocket_verify reads an empty SHA as a failed lookup and answers NO-GO.
  */
 function badArg(tool: ToolDef, args: Record<string, unknown>): string | null {
   for (const [key, prop] of Object.entries(tool.inputSchema.properties)) {
