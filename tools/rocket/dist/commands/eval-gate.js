@@ -41,15 +41,21 @@ function gatePath() {
  * non-zero). If the compiled gate isn't present, return a clear error (build it: `cd eval && tsc`).
  */
 export function runEvalGate(opts) {
+    // An empty --candidate (an unset CI variable) must not fall back to rocket's own golden tasks and pass.
+    if (opts.candidate !== undefined && opts.candidate.trim().length === 0) {
+        return errorResult("eval-gate", "--candidate is empty (pass a scores file, or leave the flag out to grade rocket's own golden tasks).");
+    }
     const claude = claudeHalfAvailable();
     const floor = opts.floor ?? 0.8;
     const gate = gatePath();
     if (!existsSync(gate)) {
         return errorResult("eval-gate", `the compiled gate (eval/dist/gate.js) is not built. Build it: \`cd eval && npx tsc\` (or \`npm run eval:build\`). The gate math (floor + Welch's-t) is E1d's eval/gate.ts.`);
     }
+    // With neither file given it grades rocket's own golden tasks, so the gate uses rocket's own baseline from any folder.
+    const baselineArgs = opts.baseline === undefined && !opts.candidate ? [] : ["--baseline", opts.baseline ?? "eval/baseline.json"];
     const args = opts.seedBaseline
         ? ["--seed-baseline"]
-        : ["--baseline", opts.baseline ?? "eval/baseline.json", ...(opts.candidate ? ["--candidate", opts.candidate] : []), "--floor", String(floor), "--json"];
+        : [...baselineArgs, ...(opts.candidate ? ["--candidate", opts.candidate] : []), "--floor", String(floor), "--json"];
     const r = spawnSync("node", [gate, ...args], { encoding: "utf8" });
     const ok = r.status === 0;
     const out = (r.stdout || "").trim();
@@ -66,7 +72,8 @@ export function runEvalGate(opts) {
         parsed = JSON.parse(out);
     }
     catch {
-        // gate printed non-JSON (e.g. an error) — surface it raw.
+        // gate printed non-JSON (e.g. an error) — surface it raw: nothing was graded, so it is not a FAIL verdict.
+        return errorResult("eval-gate", `the gate gave no verdict: ${(r.stderr || out || r.error?.message || "no output").trim().slice(0, 400)}`);
     }
     return {
         command: "eval-gate",

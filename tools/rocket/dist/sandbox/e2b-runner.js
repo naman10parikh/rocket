@@ -38,8 +38,8 @@ function actionlintScript(workflowB64) {
     return (`mkdir -p /tmp/wf/.github/workflows && ` +
         `echo ${workflowB64} | base64 -d > /tmp/wf/.github/workflows/deploy.yml && ` +
         `cd /tmp/wf && ` +
-        // official actionlint installer (downloads the matching binary to ./actionlint).
-        `(bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) >/dev/null 2>&1 || true) && ` +
+        // actionlint's own installer, at the commit of release 1.7.12 (downloads the matching binary to ./actionlint).
+        `(bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12 >/dev/null 2>&1 || true) && ` +
         `if [ -x ./actionlint ]; then ./actionlint .github/workflows/deploy.yml; else echo "actionlint-install-failed-in-sandbox"; exit 3; fi`);
 }
 /** Is an E2B key available? (presence only — the value is never read/printed.) */

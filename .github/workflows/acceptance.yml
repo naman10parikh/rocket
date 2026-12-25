@@ -33,13 +33,14 @@ jobs:
           node-version: 24
 
       - name: Install actionlint (THE acceptance gate)
+        # Fetched at a release's commit, never at a branch: what runs here cannot change under us
         run: |
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
           echo "$PWD" >> "$GITHUB_PATH"
 
       - name: Install act (local GHA dry-run — the hermetic CI engine)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/nektos/act/master/install.sh | bash -s -- -b /usr/local/bin || true
+          curl -sSfL https://raw.githubusercontent.com/nektos/act/9ae6f10002ba61c3af7112d2a2df1458e22d872a/install.sh | bash -s -- -b /usr/local/bin v0.2.99 || true
           act --version || echo "::warning::act install best-effort; the preview assertion falls back to a grep of the generated workflow"
 
       - name: Build rocket CLI

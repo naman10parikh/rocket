@@ -15,7 +15,7 @@
  * REFUSE (not silently allow) a destructive change coupled with dependent code in one deploy.
  */
 /** The kinds of schema change rocket classifies. Additive ones are reversible-within-deploy; destructive aren't (alone). */
-export type ChangeKind = "add-column" | "add-table" | "add-index" | "drop-column" | "drop-table" | "rename-column" | "rename-table" | "alter-type" | "unknown";
+export type ChangeKind = "add-column" | "add-table" | "add-index" | "add-required-column" | "drop-column" | "drop-table" | "rename-column" | "rename-table" | "alter-type" | "unknown";
 /** A single classified change in the diff. */
 export interface ClassifiedChange {
     readonly kind: ChangeKind;

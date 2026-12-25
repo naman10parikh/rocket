@@ -22,7 +22,10 @@ const DANGEROUS_TRIGGERS = [
 ];
 // A line that triggers a checkout of the PR HEAD (the thing that turns the dangerous context into RCE):
 //   ref: ${{ github.event.pull_request.head.sha | .ref }}  |  ${{ github.head_ref }}
-const HEAD_CHECKOUT = /github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|head\.repo\.full_name/i;
+const HEAD_CHECKOUT = 
+// workflow_run and comment events name the head differently. Those forms count only after `ref:`, because
+// `if: github.event.workflow_run.head_branch == 'main'` is a guard, not a checkout.
+/github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|head\.repo\.full_name|\bref:.*(github\.event\.workflow_run\.head_(sha|branch)|refs\/pull\/)|\bgh\s+pr\s+checkout\b/i;
 /** Find a trigger occurrence as a YAML key (`pull_request_target:` or `- pull_request_target`). */
 function triggerLineFor(lines, trigger) {
     // YAML also allows the name in quotes, before a `#` comment, or inside a `{ }` map. The quoted form must sit
