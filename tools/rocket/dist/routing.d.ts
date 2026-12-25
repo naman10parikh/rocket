@@ -23,6 +23,8 @@ export interface StepResult {
 export interface DetectResult {
     readonly framework: "nextjs" | "node" | "unknown";
     readonly packageManager: "pnpm" | "npm" | "yarn";
+    /** package.json pins pnpm in `packageManager`; pnpm/action-setup then refuses a different `version`. */
+    readonly pnpmPinned: boolean;
     readonly lane: Lane;
 }
 /** The ordered plan rocket wire executes. `--dry-run` prints exactly this. */
@@ -34,7 +36,7 @@ export declare function detect(target: string, lane: Lane): DetectResult;
  * The Vercel-lane workflow has a `push: main` deploy job AND a `pull_request` preview job (so a 2nd commit
  * on a PR triggers a preview — X1's acceptance assertion). Returns the workflow YAML text.
  */
-export declare function generateWorkflow(detected: DetectResult, strategy: Strategy): string;
+export declare function generateWorkflow(detected: DetectResult, strategy: Strategy, npmLocked?: boolean): string;
 /** A minimal vercel.json (the deploy config the Vercel lane writes alongside the workflow). */
 export declare function generateDeployConfig(detected: DetectResult): string;
 /**

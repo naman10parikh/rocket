@@ -20,6 +20,7 @@ export type ChangeKind =
   | "add-column"
   | "add-table"
   | "add-index"
+  | "add-required-column"
   | "drop-column"
   | "drop-table"
   | "rename-column"
@@ -68,6 +69,10 @@ const RULES: ReadonlyArray<readonly [RegExp, ChangeKind, boolean, boolean]> = [
   [/\brename\s+table\b|\balter\s+table\s+\S+\s+rename\s+to\b/i, "rename-table", false, true],
   [/\brename\s+(column\b)|\brename\s+\w+\s+to\b/i, "rename-column", false, true],
   [/\balter\s+(column\b|.*\btype\b)|\b::\s*\w+/i, "alter-type", false, true],
+  // any other DROP, a quoted RENAME, or MySQL's MODIFY/CHANGE: an ADD or CREATE on the same line must not hide it.
+  [/\bdrop\s+["`\w]|\brename\s+["`]|\balter\s+table\s+(?:\S+\s+|.*,\s*)(?:modify|change)\s/i, "unknown", false, true],
+  // NOT NULL with nothing to fill it: fails on a table with rows, and old code's inserts break. Read per column clause.
+  [/\badd\s+(?:\([^)]*\)|(?!\b(?:default|generated|identity|auto_increment|(?:big|small)?serial)\b)[^,;(])*?\bnot\s+null\b(?!(?:\([^)]*\)|[^,;(])*\b(?:default|generated|identity|auto_increment)\b)/i, "add-required-column", false, true],
   [/\bcreate\s+table\b|\+\s*model\s+\w+/i, "add-table", true, false],
   [/\bcreate\s+(unique\s+)?index\b/i, "add-index", true, false],
   [/\badd\s+column\b|\badd\s+\w+\s+\w+|\+\s+\w+\s+\w+/i, "add-column", true, false],
@@ -78,7 +83,8 @@ function classifyLine(line: string): ClassifiedChange | null {
   const raw = line.trim();
   if (raw.length === 0 || raw.startsWith("--") || raw.startsWith("#")) return null;
   for (const [re, kind, additive, destructive] of RULES) {
-    if (re.test(raw)) return { kind, additive, destructive, raw };
+    // a removed diff line (`-CREATE TABLE ...`) takes something away, so it can never count as additive.
+    if (re.test(raw) && !(additive && raw.startsWith("-"))) return { kind, additive, destructive, raw };
   }
   // a non-empty, non-comment diff line we couldn't classify — treat as unknown/destructive-until-proven
   // (fail safe: an unclassifiable schema change is NOT assumed reversible).
@@ -137,7 +143,7 @@ export function classifyMigration(
       phase: "expand",
       when: "deploy N",
       action:
-        "add the new schema ALONGSIDE the old (a rename = ADD the new column/table, keep the old). Backfill if needed. NOTHING is dropped here.",
+        "add the new schema ALONGSIDE the old (a rename = ADD the new column/table, keep the old). A new NOT NULL column with no default goes in as nullable first. Backfill if needed. NOTHING is dropped here.",
     },
     {
       phase: "deploy",
@@ -148,7 +154,7 @@ export function classifyMigration(
     {
       phase: "contract",
       when: "deploy N+1, >=24-72h after N is proven stable",
-      action: `drop the old schema (${destructiveKinds.join(", ")}) in a SEPARATE later deploy. Only now is the destructive change applied — and only because the new shape has been stable long enough that you won't need to roll back past it.`,
+      action: `drop the old schema, or set the backfilled column to NOT NULL (${destructiveKinds.join(", ")}), in a SEPARATE later deploy. Only now is the destructive change applied — and only because the new shape has been stable long enough that you won't need to roll back past it.`,
     },
   ];
 

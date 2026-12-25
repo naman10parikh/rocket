@@ -90,10 +90,19 @@ let evalRegressed = false;
   } else {
     // run the deterministic golden tasks live as the candidate, gate against the committed baseline.
     const gate = join(ROOT, "eval", "dist", "gate.js");
-    if (existsSync(gate)) {
+    // the gate scores every task 1.0 when the runner prints nothing, so first prove that the tasks ran.
+    const probe = spawnSync("node", [join(ROOT, "eval", "run.mjs"), "--json"], { encoding: "utf8", cwd: ROOT });
+    let ranTasks = 0;
+    try { ranTasks = JSON.parse(probe.stdout || "{}").total ?? 0; } catch { /* no readable result = no tasks ran */ }
+    if (!(ranTasks > 0)) {
+      record("run-eval-pyramid", false, `the golden tasks did not run (eval/run.mjs exit ${probe.status}, no task results); run \`node eval/run.mjs\` to see why.`);
+    } else if (existsSync(gate)) {
       const r = spawnSync("node", [gate, "--baseline", baseline, "--json"], { encoding: "utf8", cwd: ROOT });
-      evalRegressed = r.status !== 0;
-      record("run-eval-pyramid", true, evalRegressed ? "REGRESSION detected vs the committed baseline (the gate would block a merge)." : "no regression vs the committed baseline (golden tasks stable).");
+      // a gate PASS can hide one or two failed tasks out of ten (AGENTS.md), so any drop below the baseline mean flags too.
+      const verdict = JSON.parse(r.stdout || "{}");
+      const gateBlocks = r.status !== 0;
+      evalRegressed = gateBlocks || verdict.candidateMean < verdict.baselineMean;
+      record("run-eval-pyramid", true, evalRegressed ? `REGRESSION detected vs the committed baseline (${gateBlocks ? "the gate would block a merge" : "the drop is inside the gate's limits, but a golden task fails"}).` : "no regression vs the committed baseline (golden tasks stable).");
     } else {
       // fall back to running the runner directly (still deterministic) — pass/fail only.
       const r = spawnSync("node", [join(ROOT, "eval", "run.mjs"), "--json"], { encoding: "utf8", cwd: ROOT });

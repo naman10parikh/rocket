@@ -158,19 +158,24 @@ extract_context() {
   local best_line=0
   local best_score=0
 
+  # Candidate lines = every line that holds ANY term, not just the first word of the question.
+  local term_args=()
+  local term
+  for term in "${TERMS[@]}"; do
+    term_args+=(-e "$term")
+  done
+
   while IFS= read -r line_data; do
     local line_num="${line_data%%:*}"
     local line_content="${line_data#*:}"
     local line_score=0
     # Score terms with a bash-BUILTIN substring match against a once-lowercased line — NOT `echo | grep`
     # per term. The old per-(line,term) subprocess spawn was the cockpit "Ask" 11-18s hang: dozens of
-    # spawns per file × ~30 files. We lowercase the line ONCE (single `tr`, bash-3.2-safe — macOS ships
+    # spawns per file × ~30 files. The lines arrive lowercased (one `tr` per file, bash-3.2-safe — macOS ships
     # bash 3.2, so `${x,,}` is unavailable) and compare terms (pre-lowercased in TERMS_LC) with the `==`
     # glob builtin (zero subprocess). Identical score, no storm. (T-user/CP123-B perf fix.)
-    local lc_content
-    lc_content=$(printf '%s' "$line_content" | tr '[:upper:]' '[:lower:]')
     for lc_term in "${TERMS_LC[@]}"; do
-      case "$lc_content" in
+      case "$line_content" in
         *"$lc_term"*) line_score=$((line_score + 1)) ;;
       esac
     done
@@ -179,7 +184,7 @@ extract_context() {
       best_score=$line_score
       best_line=$line_num
     fi
-  done < <(grep -ni "${TERMS[0]}" "$file" 2>/dev/null | head -20)
+  done < <(grep -niF "${term_args[@]}" "$file" 2>/dev/null | tr '[:upper:]' '[:lower:]')
 
   if [ "$best_line" -gt 0 ]; then
     local start=$((best_line - context_lines))
