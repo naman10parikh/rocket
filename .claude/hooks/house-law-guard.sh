@@ -46,7 +46,7 @@ fi
 if printf '%s' "$cmd" | grep -Eq 'vercel([[:space:]]+[^|;&]*)?[[:space:]]--prod\b'; then
   echo "rocket HOUSE LAW 3 — BLOCKED: 'vercel --prod' bypasses Vercel Git integration (rocket's only deploy path)." >&2
   echo "  Why: an assumed-firing manual/hook deploy froze energy's prod for 8 days (Mar 24 2026); hook+Git-integration duplicate-cancel on Hobby's 1 build slot." >&2
-  echo "  Do instead: push to main — Vercel auto-deploys via Git integration. Use 'vercel --prod' ONLY if Git integration is confirmed broken." >&2
+  echo "  Do instead: push to main — Vercel auto-deploys via Git integration. Never run 'vercel --prod' yourself: if Git integration is confirmed broken, ask a person to run it." >&2
   exit 2
 fi
 

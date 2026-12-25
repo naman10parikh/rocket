@@ -12,10 +12,9 @@
  *   SKILLS (HARNESS-OVERRIDES §3 + the "faked cell" guard "a skill names 'deploy' generically without a brain
  *           stance = ❌"): each of the 5 required skills has `## Trigger` + `## Steps` + `## Output` AND encodes
  *           its SPECIFIC brain stance (the discriminating marker, not a generic 'deploy' word).
- *   PERSONAS (HARNESS-OVERRIDES §6 + Model-routing row + the "faked cell" guard "personas pin `model: inherit`
- *           instead of an explicit opus = ❌"): each of the 2 rocket personas has parseable YAML frontmatter,
- *           a matching `name:`, an EXPLICIT `model: opus|claude-opus*` (never `inherit`/absent), `tools:`,
- *           and names its scoped brain reflex in the body.
+ *   PERSONAS (HARNESS-OVERRIDES §6 + the model rule in .claude/rules/core.md): each of the 2 rocket personas
+ *           has parseable YAML frontmatter, a matching `name:`, a `model:` that is unset or the alias `opus`
+ *           (never `inherit`, never a model ID), `tools:`, and names its scoped brain reflex in the body.
  *
  * Zero-dep (node:test + node:fs). Reads the REAL on-disk artifacts under <repo>/skills + <repo>/.claude/agents.
  */
@@ -72,18 +71,27 @@ const REQUIRED_PERSONAS: Array<{ file: string; reflex: RegExp; why: string }> = 
   { file: "deploy-verifier", reflex: /\b(sha|behavior)\b/i, why: "the both-axes deploy check" },
 ];
 
+/** .claude/rules/core.md: leave the model unset, or keep the alias `opus`. Never `inherit`, never a model ID. */
+function modelRoutingOk(model: string | undefined): boolean {
+  return model === undefined || model === "opus";
+}
+
+test("component: a persona may leave its model unset or use the alias opus, and nothing else", () => {
+  assert.equal(modelRoutingOk(readFrontmatter("---\nname: x\n---\n").model), true, "unset is allowed");
+  assert.equal(modelRoutingOk(readFrontmatter("---\nname: x\nmodel: opus\n---\n").model), true, "the alias is allowed");
+  assert.equal(modelRoutingOk(readFrontmatter("---\nname: x\nmodel: inherit\n---\n").model), false, "inherit is refused");
+  assert.equal(modelRoutingOk(readFrontmatter("---\nname: x\nmodel: some-full-model-id\n---\n").model), false, "a model ID is refused");
+});
+
 for (const { file, reflex, why } of REQUIRED_PERSONAS) {
-  test(`component: persona '${file}' has valid frontmatter, an EXPLICIT opus model (not inherit), and its scoped reflex (${why})`, () => {
+  test(`component: persona '${file}' has valid frontmatter, a model that is unset or opus, and its scoped reflex (${why})`, () => {
     const path = join(REPO_ROOT, ".claude", "agents", `${file}.md`);
     assert.ok(existsSync(path), `persona must exist: .claude/agents/${file}.md`);
     const raw = readFileSync(path, "utf8");
     const fm = readFrontmatter(raw);
     assert.equal(fm.name, file, `frontmatter name must be '${file}' (got '${fm.name ?? ""}')`);
     assert.ok(fm.description && fm.description.length > 20, "the persona must carry a real scoped description");
-    // D12/D6 + the "faked cell" guard: an EXPLICIT opus pin, never `inherit`, never absent.
-    assert.ok(fm.model, `${file} must pin an explicit 'model:' (D6 — no bare default / no inherit)`);
-    assert.match(fm.model, /^(opus|claude-opus)/, `${file} (a tester persona) must route to opus, not '${fm.model}'`);
-    assert.doesNotMatch(fm.model, /inherit/, `${file} must NOT use 'model: inherit' (the CP123-C death cause)`);
+    assert.ok(modelRoutingOk(fm.model), `${file} must leave 'model:' unset or use the alias 'opus', not '${fm.model}'`);
     // `tools:` is the field Claude Code reads; `allowed-tools` is a skill field that sub-agents ignore.
     assert.ok(/^tools:/m.test(raw), `${file} should declare tools: (scoped capability)`);
     // the scoped brain reflex must be named in the body (a generic persona would not name these).

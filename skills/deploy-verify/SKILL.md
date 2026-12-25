@@ -46,4 +46,4 @@ A NO-GO that names no cause is incomplete — green lies in two directions, so e
 
 ## Invocation surfaces
 
-CLI: `rocket verify --target <repo|url> [--sha <expected>] [--json]`. MCP: `rocket_verify({ target, expectedSha? })`. Sub-agent: `deploy-verifier` runs this end-to-end.
+CLI: `rocket verify --target <repo|url> [--sha <expected>] [--deployed-sha <live>] [--json]`. MCP: `rocket_verify({ target, expectedSha?, deployedSha? })`. Both cover axis A only, with the SHAs from step 1. Do step 3 yourself before you say GO. Sub-agent: `deploy-verifier` runs this end-to-end.

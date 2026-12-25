@@ -67,7 +67,7 @@ Rebuild `tools/rocket/dist/` after any source change, because the evals and the 
 Run these before you push:
 
 ```bash
-cd tools/rocket && npm install && npm run build && npm test && cd ../..
+cd tools/rocket && pnpm install --frozen-lockfile && pnpm test && cd ../..
 npm run eval
 npm run eval:nightly
 npm run dsip:check
@@ -107,6 +107,6 @@ It does not commit, push or deploy.
 `verify` compares SHAs from a `deployed.json` record or from flags. It does not fetch a live URL yet.
 `rollback` and `preview reap` print plans. They do not call Vercel, Fly or Neon.
 `migrate-plan` never touches a database.
-Every lane writes the same Vercel-shaped workflow and `vercel.json` today.
+Only the `vercel` lane writes files today. `wire` refuses `fly`, `cloudflare` and `railway` and writes nothing.
 The generated workflow pins each action to a full commit SHA, with its tag in a comment, so `rocket audit` passes on it.
 Those SHAs are fixed in the source, so they do not follow new releases of the actions.

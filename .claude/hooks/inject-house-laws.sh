@@ -24,7 +24,8 @@ LAWS=$(cat <<'LAWS'
 
 3. HOUSE LAW 3 — Vercel: ONE push at a time (Git integration only, verified-commits
    OFF). Never fire rapid successive pushes (Hobby = 1 concurrent build, they cancel).
-   No deploy-hook workflows. No manual `vercel --prod` unless Git integration fails.
+   No deploy-hook workflows. Never run `vercel --prod` yourself: if Git integration is
+   confirmed broken, ask a person to run it.
 
 PRIME DIRECTIVE: a green check binds to a commit, an artifact, AND a config — verify
 all three. Verify, don't trust the checkmark.

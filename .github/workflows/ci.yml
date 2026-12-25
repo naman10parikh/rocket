@@ -67,7 +67,7 @@ jobs:
     # HARNESS-OVERRIDES §9 "Playwright (cockpit) red-blocking in CI"). The component test exercises the
     # read-only JSON API in isolation; the E2E renders the vanilla-JS SPA in a real headless browser and
     # asserts all four views. Both fail the job on any failure. Screenshots upload as evidence artifacts.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright does not support ubuntu-26.04 yet
     # Backstop: a Playwright/browser-download hang fast-fails at 12min instead of GitHub's 6h job ceiling.
     timeout-minutes: 12
     steps:

@@ -4,7 +4,7 @@
 
 rocket is a senior release engineer as a tool. Coding agents call it through a CLI, an MCP server and skills; a person can watch it through a local cockpit. Its prime directive: a green check binds to a commit, an artifact and a config, so verify all three. Verify, don't trust the checkmark.
 
-Default lane map: Vercel for web frontends, Fly or Railway for long-running backends and workers, Cloudflare for the edge, agent sandboxes and durable workflows, E2B for ephemeral agent compute, and GitHub Actions as the CI engine that binds them. The default `rocket wire` path is Vercel plus GitHub Actions; the other lanes are wired on demand.
+Default lane map: Vercel for web frontends, Fly or Railway for long-running backends and workers, Cloudflare for the edge, agent sandboxes and durable workflows, E2B for ephemeral agent compute, and GitHub Actions as the CI engine that binds them. The default `rocket wire` path is Vercel plus GitHub Actions; the other lanes are planned, and `wire` refuses them today.
 
 Run it from GitHub with no clone: `npx -y -p github:naman10parikh/rocket rocket --help` for the CLI and `npx -y -p github:naman10parikh/rocket rocket-mcp` for the MCP server (stdio). Paths below are relative to the repository root.
 
@@ -24,20 +24,20 @@ Run it from GitHub with no clone: `npx -y -p github:naman10parikh/rocket rocket 
 
 1. Deploy strategy: blue-green by default; canary only when telemetry exists (you can define "healthy" before the rollout). For AI agents the canary metric is the eval score.
 2. Eval-gated CI: block on regression, not an absolute floor. The dual threshold is an absolute floor plus a Welch's t delta against a rolling 7-day baseline. The gate is the evolving golden dataset; no self-grading.
-3. Vercel: one push at a time, through Git integration only, with "Require Verified Commits" off. No rapid successive pushes, no deploy-hook workflows, no manual `vercel --prod` unless Git integration is confirmed broken. rocket's PreToolUse hook enforces this.
+3. Vercel: one push at a time, through Git integration only, with "Require Verified Commits" off. No rapid successive pushes, no deploy-hook workflows, no manual `vercel --prod` unless Git integration is confirmed broken. rocket's PreToolUse hook blocks `vercel --prod` in every case and warns on a push that names `main`.
 
 ## CLI (`rocket`; `--json` on every read path; exit 0 when clean, non-zero on a finding, a NO-GO or a refusal)
 
 - [wire](./tools/rocket/src/commands/wire.ts): `rocket wire --target <repo> [--lane vercel] [--strategy bluegreen|canary] [--dry-run]` is the acceptance test: an actionlint-clean workflow and Vercel deploy config, ready for you to commit. The Fly, Cloudflare and Railway lanes are planned.
-- [audit](./tools/rocket/src/commands/audit.ts): `rocket audit <workflows dir or repo>` sweeps the attack classes with actionlint and zizmor and gives P0 and P1 findings with SHA-pin fixes.
-- [verify](./tools/rocket/src/commands/verify.ts): `rocket verify --target <repo|url> [--sha <expected>]` checks both axes (the deployed SHA equals HEAD, and a behaviour smoke test passes) and answers GO or NO-GO.
-- [rollback](./tools/rocket/src/commands/rollback.ts): `rocket rollback --target <repo> [--to <deployment|image>]` runs the rollback hierarchy fastest first (flag, alias repoint, image pin, git revert).
-- [eval-gate](./tools/rocket/src/commands/eval-gate.ts): `rocket eval-gate --baseline <ref> [--floor <n>] [--seed-baseline]` gates on regression against a rolling baseline plus an absolute floor.
+- [audit](./tools/rocket/src/commands/audit.ts): `rocket audit <workflow file or workflows dir>` checks for unpinned actions, pwn requests and path filters on required checks, runs actionlint and zizmor if installed, and gives P0 and P1 findings with fixes.
+- [verify](./tools/rocket/src/commands/verify.ts): `rocket verify --target <repo|url> [--sha <expected>] [--deployed-sha <live>]` compares the live SHA you pass with the expected one and answers GO or NO-GO. It fetches nothing, and the behaviour smoke test is yours to run.
+- [rollback](./tools/rocket/src/commands/rollback.ts): `rocket rollback --target <repo> [--to <deployment|image>]` prints the rollback plan fastest first (flag, the lane's repoint or image pin, git revert). Plan only; exit 0 does not mean a rollback happened.
+- [eval-gate](./tools/rocket/src/commands/eval-gate.ts): `rocket eval-gate --baseline <scores.json> --candidate <scores.json> [--floor <n>]` gates on regression against a baseline file plus an absolute floor. Without `--candidate` it grades rocket's own golden tasks, not yours.
 - [migrate-plan](./tools/rocket/src/commands/migrate-plan.ts): `rocket migrate-plan --diff <schema-diff>` writes the expand-contract three-phase plan and refuses a destructive change coupled with dependent code. Plan only; acorn owns the schema.
-- [preview](./tools/rocket/src/commands/preview.ts): `rocket preview reap --repo <repo> [--older-than <d>]` lists, then tears down, leaked preview environments.
-- [doctor](./tools/rocket/src/commands/doctor.ts): `rocket doctor` checks the toolbelt (act, actionlint, zizmor, gh, secrets, a searchable brain, a green eval).
+- [preview](./tools/rocket/src/commands/preview.ts): `rocket preview reap --repo <repo> [--older-than <d>]` prints the clean-up steps for leaked preview environments, list first. Plan only.
+- [doctor](./tools/rocket/src/commands/doctor.ts): `rocket doctor` checks that act, actionlint, zizmor and gh are installed and that the keys are present. Only a missing actionlint fails it.
 
-The web-touching path (`verify` against a live preview URL) uses `bb`/Stagehand or `playwright-cli` through Bash; the Playwright MCP is banned.
+`verify` fetches nothing. A smoke test you run against a live URL uses `bb`/Stagehand or `playwright-cli` through Bash; the Playwright MCP is banned.
 
 ## MCP server (`rocket-mcp`, 7 tools, stdio)
 

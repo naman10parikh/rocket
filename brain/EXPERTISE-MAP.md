@@ -73,7 +73,7 @@ GitHub Actions is energy's actual CI substrate (Build Check / Test Runner / Secr
 - **CRITICAL security caveat (Job-2 ↔ Job-5):** the cache is an **untrusted input to release jobs** — see §5.3 cache poisoning.
 
 ### 2.4 Diagnose a failing run (the rocket reflex)
-- `gh run list --workflow=<f> --limit=5` → `gh run view <id> --log-failed` → read the failing step. Energy ships a `dx-gha` skill for exactly this. ← ecosystem-github-actions §7
+- `gh run list --workflow=<f> --limit=5` → `gh run view <id> --log-failed` → read the failing step. The `ci-failure` skill in `.claude/skills/` does exactly this. ← ecosystem-github-actions §7
 - **Concurrency control:** `concurrency: { group: ..., cancel-in-progress: true }` to avoid pile-ups (the Actions-side analog of Vercel Hobby's 1-build serialize). ← ecosystem-github-actions §7
 - **Self-heal pattern:** failure → auto-open a structured GH issue → agent picks it up (energy's "Self-Heal Build"). ← ecosystem-github-actions §7
 
