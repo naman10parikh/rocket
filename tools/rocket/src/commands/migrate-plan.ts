@@ -44,6 +44,11 @@ export function runMigratePlan(opts: MigratePlanOptions): CommandResult {
   const dependent = opts.dependentInSameDeploy ?? true;
   const r = classifyMigration(diffText, dependent);
 
+  // Nothing was read from disk and the text holds no schema change: a missing file or a folder, not a clean diff.
+  if (diffText === opts.diff && r.changes.length === 0) {
+    return errorResult("migrate-plan", `--diff is not a readable file and holds no schema change as inline text: ${opts.diff}`);
+  }
+
   const refused = r.refusal !== null;
   const summary = refused
     ? `REFUSED — ${r.refusal}`

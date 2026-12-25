@@ -64,7 +64,7 @@ export interface ExpandContractResult {
 // Tolerant of SQL and Prisma-style diff text; case-insensitive.
 const RULES: ReadonlyArray<readonly [RegExp, ChangeKind, boolean, boolean]> = [
   [/\bdrop\s+table\b/i, "drop-table", false, true],
-  [/\bdrop\s+(column\b|constraint\b)|\bdrop\s+\w+\s*;?\s*$/i, "drop-column", false, true],
+  [/\bdrop\s+(column\b|constraint\b)|\bdrop\s+(if\s+exists\s+)?["`]?\w+["`]?(\s+(cascade|restrict))?\s*(,|;|$)/i, "drop-column", false, true],
   [/\brename\s+table\b|\balter\s+table\s+\S+\s+rename\s+to\b/i, "rename-table", false, true],
   [/\brename\s+(column\b)|\brename\s+\w+\s+to\b/i, "rename-column", false, true],
   [/\balter\s+(column\b|.*\btype\b)|\b::\s*\w+/i, "alter-type", false, true],

@@ -23,7 +23,8 @@ function shaEquals(a, b) {
         return false;
     // a build stamp may carry the short SHA while HEAD is full (or vice-versa) — prefix match both ways.
     const [shorter, longer] = x.length <= y.length ? [x, y] : [y, x];
-    return longer.startsWith(shorter);
+    // fewer than 7 characters (git's usual short SHA) matches too many commits to prove anything → not equal.
+    return shorter.length >= 7 && longer.startsWith(shorter);
 }
 /**
  * Decide GO/NO-GO on the right-artifact axis. The single rule rocket exists to enforce:

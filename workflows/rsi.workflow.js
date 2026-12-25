@@ -126,7 +126,8 @@ const proposalsDir = join(ROOT, "proposals");
 mkdirSync(proposalsDir, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const proposalPath = join(proposalsDir, `rsi-${stamp}.md`);
-const anyActionable = evalRegressed || selfAuditFindings.length > 0 || matrixDrift.length === 0;
+const failedSteps = steps.filter((s) => !s.ok).map((s) => s.name);
+const anyActionable = failedSteps.length > 0 || evalRegressed || selfAuditFindings.length > 0 || matrixDrift.length === 0;
 const proposal = [
   `# RSI proposal — ${new Date().toISOString()}`,
   ``,
@@ -138,8 +139,8 @@ const proposal = [
   ...steps.map((s) => `- ${s.skipped ? "SKIP" : s.ok ? "OK" : "FLAG"} **${s.name}** — ${s.detail}`),
   ``,
   `## Findings`,
-  evalRegressed ? "- ⚠️ eval regression vs the committed baseline — block the merge until resolved (HOUSE LAW 2)." : "- eval: no regression vs the committed baseline.",
-  selfAuditFindings.length ? `- ⚠️ self-audit: ${selfAuditFindings.join("; ")}` : "- self-audit: rocket's own workflows are actionlint-clean (dogfood passes).",
+  evalRegressed ? "- ⚠️ eval regression vs the committed baseline — block the merge until resolved (HOUSE LAW 2)." : failedSteps.includes("run-eval-pyramid") ? "- eval: NOT CHECKED, the eval step failed (see the FLAG line above)." : "- eval: no regression vs the committed baseline.",
+  selfAuditFindings.length ? `- ⚠️ self-audit: ${selfAuditFindings.join("; ")}` : steps.some((s) => s.name === "self-audit" && s.skipped) ? "- self-audit: NOT CHECKED, the step was skipped (see the SKIP line above)." : "- self-audit: rocket's own workflows are actionlint-clean (dogfood passes).",
   matrixDrift.length ? `- tool-matrix: ${matrixDrift.map((d) => `${d.repo}=${d.stars}★`).join(", ")} (record for drift trend).` : "- tool-matrix: drift check skipped (offline) — re-run with network for the stars/last-push trend.",
   ``,
   `## Proposed diff (for the Claude half / a human reviewer)`,
@@ -157,7 +158,7 @@ const logLine = {
   model: "deterministic",
   durationMs: 0,
   command: "rsi",
-  decision: evalRegressed || selfAuditFindings.length ? "FLAG" : "GREEN",
+  decision: failedSteps.length || evalRegressed || selfAuditFindings.length ? "FLAG" : "GREEN",
   evidence: `deterministic RSI: ${steps.filter((s) => s.ok && !s.skipped).length} ok / ${steps.filter((s) => s.skipped).length} skipped / ${steps.filter((s) => !s.ok).length} flagged; proposal ${proposalPath.replace(ROOT + "/", "")}`,
   toolCalls: steps.map((s) => s.name),
 };

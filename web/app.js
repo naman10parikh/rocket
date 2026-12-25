@@ -19,10 +19,20 @@ const h = (tag, attrs = {}, ...kids) => {
 const esc = (s) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// bumped on every route change and every new question; an answer from an older number is dropped.
+let drawSeq = 0;
+
 async function getJSON(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${r.status} ${url}`);
-  return r.json();
+  const seq = drawSeq;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${r.status} ${url}`);
+    const data = await r.json();
+    if (seq === drawSeq) return data;
+  } catch (e) {
+    if (seq === drawSeq) throw e;
+  }
+  return new Promise(() => {}); // the user moved on: never settle, so the old view cannot draw
 }
 
 // ── tiny markdown renderer (zero-dep; enough for brain/*.md) ────────────────
@@ -266,12 +276,12 @@ async function viewEvals() {
   );
   const gate = h(
     "div",
-    { class: "gate-banner " + (data.regressed ? "red" : "green") },
-    `gate: ${data.gate}  →  ${data.regressed ? "REGRESSION DETECTED — merge blocked" : "no regression vs baseline — " + (data.ciBlocking ? "CI green" : "see grid")}`
+    { class: "gate-banner " + (data.regressed || !data.evalRan ? "red" : "green") },
+    `gate: ${data.gate}  →  ${!data.evalRan ? "EVAL DID NOT RUN — baseline only, no verdict" : data.regressed ? "REGRESSION DETECTED — merge blocked" : "no regression vs baseline — " + (data.ciBlocking ? "CI green" : "see grid")}`
   );
   const rows = (data.tasks || []).map((t) => {
     const deltaCls = t.delta < 0 ? "down" : t.delta > 0 ? "up" : "flat";
-    const deltaTxt = t.delta === 0 ? "±0" : (t.delta > 0 ? "+" : "") + t.delta;
+    const deltaTxt = t.delta == null ? "—" : t.delta === 0 ? "±0" : (t.delta > 0 ? "+" : "") + t.delta;
     return h(
       "tr",
       {},
@@ -303,6 +313,7 @@ const ASK_CHIPS = [
 ];
 
 async function runAsk(q) {
+  drawSeq++;
   const results = $("#ask-results");
   results.replaceChildren(h("div", { class: "loading" }, `searching the brain for "${q}"`));
   let data;
@@ -379,6 +390,7 @@ function syncNav(active) {
 }
 
 function route() {
+  drawSeq++;
   const hash = location.hash.replace(/^#\/?/, "") || "brain";
   const [view, ...rest] = hash.split("/");
   syncNav(view);
