@@ -140,7 +140,7 @@ score_file() {
   for term in "${TERMS[@]}"; do
     # Case-insensitive match count
     local hits
-    hits=$(grep -ci "$term" "$file" 2>/dev/null | tr -d '[:space:]' || true)
+    hits=$(grep -ciF -e "$term" "$file" 2>/dev/null | tr -d '[:space:]' || true)
     hits=${hits:-0}
     [ -z "$hits" ] && hits=0
     total_hits=$((total_hits + hits))
