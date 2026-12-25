@@ -247,6 +247,20 @@ const TOOLS: readonly ToolDef[] = [
 
 const TOOL_BY_NAME = new Map<string, ToolDef>(TOOLS.map((t) => [t.name, t]));
 
+/**
+ * Check the given args against the tool's own inputSchema. A wrong type or an unknown enum value is refused, never
+ * dropped: a dropped `dryRun: "true"` would run a real wire. Null and "" count as not given, as `str` treats them.
+ */
+function badArg(tool: ToolDef, args: Record<string, unknown>): string | null {
+  for (const [key, prop] of Object.entries(tool.inputSchema.properties)) {
+    const v = args[key];
+    if (v === undefined || v === null || v === "") continue;
+    if (typeof v !== prop.type) return `arg ${key} must be a ${prop.type}, got ${JSON.stringify(v)}`;
+    if (prop.enum && !prop.enum.includes(v as string)) return `arg ${key} must be one of ${prop.enum.join(", ")}, got ${JSON.stringify(v)}`;
+  }
+  return null;
+}
+
 /** Build the `tools/list` payload (strip the `run` fn + the internal `longRunning` flag is surfaced as an annotation). */
 function listTools(): { tools: Array<{ name: string; description: string; inputSchema: ToolSchema; annotations?: { longRunning: boolean } }> } {
   return {
@@ -275,7 +289,8 @@ function callTool(name: string, args: Record<string, unknown>): { content: Array
   const start = Date.now();
   let result: CommandResult;
   try {
-    result = tool.run(args ?? {});
+    const bad = badArg(tool, args ?? {});
+    result = bad ? errorResult(name, bad) : tool.run(args ?? {});
   } catch (err) {
     // Graceful: a core that throws on malformed input becomes an isError result, never a server crash.
     result = errorResult(name, `tool execution error: ${(err as Error).message}`);

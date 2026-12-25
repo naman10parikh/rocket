@@ -46,7 +46,11 @@ const HEAD_CHECKOUT =
 
 /** Find a trigger occurrence as a YAML key (`pull_request_target:` or `- pull_request_target`). */
 function triggerLineFor(lines: readonly string[], trigger: string): number | null {
-  const keyRe = new RegExp(`(^|[\\s\\[,])${trigger}\\s*(:|$|[\\],])`);
+  // YAML also allows the name in quotes, before a `#` comment, or inside a `{ }` map. The quoted form must sit
+  // where a key or list item can, so `github.event_name == 'workflow_run'` is not read as a trigger.
+  const bare = `(^|[\\s\\[,{])${trigger}\\s*(:|$|[\\],}#])`;
+  const quoted = `(^\\s*(-\\s+|['"]?on['"]?\\s*:\\s*)?|[\\[,{]\\s*)['"]${trigger}['"]\\s*(:|$|[\\],}#])`;
+  const keyRe = new RegExp(`${bare}|${quoted}`);
   for (let i = 0; i < lines.length; i++) {
     // Only treat it as a trigger if it's in the `on:` surface — but a text scan can't track YAML scope
     // cheaply, so we accept any occurrence as the YAML key form. False positives (the literal word in a

@@ -119,13 +119,14 @@ function readEvalGrid(liveJson) {
     .map((id) => {
       const baselineScore = baseline.scores[id];
       const failedNow = failedIds.has(id);
-      const liveScore = failedNow ? 0 : baselineScore; // grid renders current verdict
+      // grid renders current verdict; with no live run there is no verdict, so never copy the baseline as a PASS
+      const liveScore = !liveJson ? null : failedNow ? 0 : baselineScore;
       return {
         id,
         baseline: baselineScore,
         live: liveScore,
-        delta: liveScore - baselineScore, // <0 ⇒ regression (the gate's reason to fail)
-        result: failedNow ? "FAIL" : "PASS",
+        delta: liveJson ? liveScore - baselineScore : null, // <0 ⇒ regression (the gate's reason to fail)
+        result: !liveJson ? "NOT RUN" : failedNow ? "FAIL" : "PASS",
       };
     });
   const regressed = tasks.some((t) => t.delta < 0);
@@ -135,7 +136,8 @@ function readEvalGrid(liveJson) {
     byLevel: liveJson?.byLevel ?? null,
     passRate: liveJson?.passRate ?? null,
     regressed, // HOUSE LAW 2: block on REGRESSION, not an absolute floor
-    ciBlocking: !regressed && (liveJson?.failures?.length ?? 0) === 0,
+    evalRan: Boolean(liveJson), // false ⇒ the live run gave no result: the grid is baseline only
+    ciBlocking: Boolean(liveJson) && !regressed && (liveJson.failures?.length ?? 0) === 0,
     tasks,
   };
 }
@@ -219,9 +221,9 @@ function serveStatic(res, urlPath) {
 
 // ── router ────────────────────────────────────────────────────────────────
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${PORT}`);
-  const path = url.pathname;
   try {
+    const url = new URL(req.url, `http://localhost:${PORT}`); // throws on a path like "//", so it stays inside the try
+    const path = url.pathname;
     if (path === "/api/brain") return sendJson(res, 200, { files: listBrain() });
     if (path.startsWith("/api/brain/")) {
       const slug = decodeURIComponent(path.slice("/api/brain/".length));

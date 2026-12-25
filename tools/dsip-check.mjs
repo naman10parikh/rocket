@@ -16,8 +16,9 @@
  *   L2  L1 AND snapback.vcs=="git" AND ≥1 snapback.granularity[] all in GRANS.
  *   L3  L2 AND externalIntelligence.enabled===true AND selection=="performance-novelty".
  */
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const LEVELS = ["session", "agent", "user", "org", "fleet"];
 const CADENCES = ["on-signal", "nightly", "continuous"];
@@ -83,7 +84,9 @@ export function checkDsip(manifest) {
 }
 
 // ---- CLI (only when run directly, not when imported by the test) ----
-const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname);
+// Compare real, decoded paths: a space or a symlink in the path must not skip the gate and exit 0.
+const invokedDirectly =
+  process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 if (invokedDirectly) {
   let path = "dsip.json";
   let min = 1;
