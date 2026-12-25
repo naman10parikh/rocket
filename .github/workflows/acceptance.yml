@@ -103,7 +103,7 @@ jobs:
         run: |
           (cd tools/rocket && npm install && npm run build)
           npm run eval:build
-      - name: Seed the eval baseline (committed seed; here for a clean CI regression check)
-        run: node tools/rocket/dist/cli.js eval-gate --seed-baseline
+      - name: Eval gate against the committed eval/baseline.json (never re-seed it here)
+        run: node tools/rocket/dist/cli.js eval-gate --baseline eval/baseline.json
       - name: Run the deterministic RSI engine ($0, tokenless)
         run: node workflows/rsi.workflow.js

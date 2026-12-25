@@ -98,6 +98,11 @@ test("chaos(d): rocket eval-gate without CLAUDE_CODE_OAUTH_TOKEN runs the determ
   }
 });
 
+test("chaos(e): rocket eval-gate blocks the regressed fixture", () => {
+  const r = runEvalGate({ baseline: join(REPO_ROOT, "eval", "baseline.json"), candidate: join(REPO_ROOT, "eval", "fixtures", "regressed.json") });
+  assert.equal(r.ok, false, "four failed golden tasks out of ten must block");
+});
+
 // ── Pass^k (k≥3): the deterministic golden tasks are stable across 3 runs ──────
 test("pass^k (k=3): the deterministic golden tasks pass stably across 3 runs (no flakiness)", () => {
   const runner = join(REPO_ROOT, "eval", "run.mjs");

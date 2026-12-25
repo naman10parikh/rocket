@@ -11,13 +11,14 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, "..", "dist", "mcp-server.js");
+const CLI = join(HERE, "..", "dist", "cli.js");
 const REPO_ROOT = join(HERE, "..", "..", ".."); // tools/rocket/test → repo root
 // The bad-workflow fixture lives at the repo root (A7). test/ is tools/rocket/test → ../../../fixtures.
 const BAD_WORKFLOW = join(REPO_ROOT, "fixtures", "bad-workflow.yml");
@@ -37,7 +38,7 @@ const EXPECTED_TOOLS = [
 
 interface RpcResponse {
   id: number | string | null;
-  result?: { tools?: Array<{ name: string; inputSchema?: unknown }>; content?: Array<{ type: string; text: string }>; isError?: boolean };
+  result?: { tools?: Array<{ name: string; description?: string; inputSchema?: unknown }>; content?: Array<{ type: string; text: string }>; isError?: boolean };
   error?: { code: number; message: string };
 }
 
@@ -80,6 +81,29 @@ test("tools/list returns rocket's 7 tools with input schemas", async () => {
   assert.deepEqual(names, EXPECTED_TOOLS, "the 7 rocket_* tools are present (CLI↔MCP parity)");
   for (const t of list!.result!.tools!) {
     assert.ok(t.inputSchema, `tool ${t.name} has an inputSchema`);
+  }
+});
+
+// The descriptions are what an agent acts on, so they must not promise work the cores do not do: rollback
+// and preview reap only print plans, and verify only compares SHAs.
+test("the MCP descriptions and the CLI help say plan-only and SHA-only where that is the truth", async () => {
+  const res = await rpc([{ jsonrpc: "2.0", id: 9, method: "tools/list" }]);
+  const tools = res.get(9)?.result?.tools ?? [];
+  const mcp = (name: string): string => tools.find((t) => t.name === name)?.description ?? "";
+  const help = (...args: string[]): string =>
+    spawnSync(process.execPath, [CLI, ...args, "--help"], { encoding: "utf8", cwd: REPO_ROOT }).stdout.replace(/\s+/g, " ");
+
+  for (const text of [mcp("rocket_rollback"), help("rollback")]) {
+    assert.match(text, /PLAN-ONLY/);
+    assert.doesNotMatch(text, /execute the rollback/i);
+  }
+  for (const text of [mcp("rocket_preview_reap"), help("preview", "reap")]) {
+    assert.match(text, /PLAN-ONLY/);
+    assert.doesNotMatch(text, /tear down leaked/i);
+  }
+  for (const text of [mcp("rocket_verify"), help("verify")]) {
+    assert.match(text, /runs no behavior smoke/);
+    assert.doesNotMatch(text, /both-axes/i);
   }
 });
 

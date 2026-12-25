@@ -94,7 +94,7 @@ Sources: https://github.com/actions/attest-build-provenance + https://docs.githu
 
 ## 7. What an AGENT needs to operate GitHub Actions
 - **`gh` CLI** (local here = v2.72.0, 2025-04-30; auth OK as naman10parikh): `gh workflow run <name>`, `gh workflow list`, `gh run list`, `gh run view <id> --log`, `gh run watch`, `gh run rerun --failed`, `gh api` (raw REST), `gh attestation verify`, `gh search repos/issues`. Energy already uses `gh workflow run <name>` to trigger its manual-only workflows.
-- **Diagnose a failure** (the rocket reflex): `gh run list --workflow=<f> --limit=5` → `gh run view <id> --log-failed` → read the failing step. (Energy has a `dx-gha` skill for exactly this.)
+- **Diagnose a failure** (the rocket reflex): `gh run list --workflow=<f> --limit=5` → `gh run view <id> --log-failed` → read the failing step. (The `ci-failure` skill in `.claude/skills/` does exactly this.)
 - **Trigger surface:** `on: push/pull_request/workflow_dispatch/schedule/workflow_call/repository_dispatch`. Energy keeps scheduled crons DISABLED and triggers manually via `workflow_dispatch` to control cost — a valid pattern for a budget-constrained fleet.
 - **Self-heal pattern:** energy's "Self-Heal Build" workflow auto-opens a diagnostic GH issue when Build Check fails — a good agent-native CI pattern (failure → structured issue → agent picks it up).
 - **Concurrency control:** `concurrency: { group: ..., cancel-in-progress: true }` to avoid pile-ups (the Actions-side analog of Vercel's Hobby 1-build serialize problem).

@@ -47,4 +47,4 @@ transitiveCaveat: "SHA-pinning the top level does not protect transitive uses: â
 
 ## Invocation surfaces
 
-CLI: `rocket audit <path-to-.github/workflows | repo> [--json]`. MCP: `rocket_audit({ path })`. Sub-agent: `pipeline-auditor` runs the full attack-class sweep.
+CLI: `rocket audit <workflow.yml | path-to-.github/workflows> [--json]` (not a repo root). MCP: `rocket_audit({ path })`. Sub-agent: `pipeline-auditor` runs the full attack-class sweep.

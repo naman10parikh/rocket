@@ -51,4 +51,4 @@ twoGates: { preMerge: "deterministic + classifier on agent/prompt PRs", prePromo
 
 ## Invocation surfaces
 
-CLI: `rocket eval-gate --baseline <ref> [--floor <n>] [--json]`. MCP: `rocket_eval_gate({ baseline, floor? })`. The gate math lives in `eval/gate.ts`; this skill is the design playbook.
+CLI: `rocket eval-gate --baseline <scores.json> --candidate <scores.json> [--floor <n>] [--json]`. Without `--candidate` it grades rocket's own golden tasks, not yours. MCP: `rocket_eval_gate({ baseline, floor? })` takes no candidate, so use the CLI for your project. The gate math lives in `eval/gate.ts`; this skill is the design playbook.

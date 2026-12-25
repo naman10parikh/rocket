@@ -99,14 +99,14 @@ npx -y -p github:naman10parikh/rocket rocket --help
 npx -y -p github:naman10parikh/rocket rocket --version
 ```
 
-From a clone (Node 18 or later; the CLI's build is committed in `tools/rocket/dist/`):
+From a clone (Node 22.18 or later; the CLI's build is committed in `tools/rocket/dist/`):
 
 ```bash
 cd tools/rocket && pnpm install --frozen-lockfile && pnpm build && cd ../..
 node tools/rocket/dist/cli.js --version
 node tools/rocket/dist/cli.js wire --target ./fixtures/sample-next-app --dry-run
 node tools/rocket/dist/cli.js audit --json ./fixtures/bad-workflow.yml
-(cd tools/rocket && pnpm test)   # 55 tests
+(cd tools/rocket && pnpm test)   # needs actionlint on your PATH
 npm run eval                     # golden tasks: 4 at L1 and 6 at L2
 ```
 
@@ -116,22 +116,22 @@ the eval scores and an ask-the-employee box: `bash scripts/serve.sh`, then open 
 
 ## How it works
 
-Point rocket at a repository and it wires a lint-clean GitHub Actions pipeline, a reachable deploy and a preview on
-the second commit (`rocket wire`). Ask it to prove a deploy is real and it checks both axes: the right artifact is
-live, and the live artifact behaves. It answers GO or NO-GO with the gauges that proved it. Its moat is that
+Point rocket at a repository and it writes a lint-clean GitHub Actions workflow and a `vercel.json` (`rocket wire`).
+The deploy and the previews come from Vercel's Git integration, which you connect yourself. Give it the expected SHA and the live SHA and it answers GO or NO-GO on
+whether the right artifact is live. It does not fetch the live SHA or smoke-test the deploy yet: you do that part. Its moat is that
 verify-don't-trust discipline and eval-gated CI (block on regression, not an absolute floor), more than the
 workflow generator.
 
 | Command | MCP tool | What it does |
 | --- | --- | --- |
 | `rocket wire --target <repo> [--lane vercel] [--dry-run]` | `rocket_wire` | Generates an actionlint-clean workflow and Vercel deploy config, and names the two files for you to commit. The Fly, Cloudflare and Railway lanes are planned. This is the acceptance test. |
-| `rocket audit <workflows dir or repo>` | `rocket_audit` | Sweeps the supply-chain attack classes with actionlint and zizmor; P0 and P1 findings with SHA-pin fixes. |
-| `rocket verify --target <repo\|url> [--sha <expected>]` | `rocket_verify` | The both-axes check: deployed SHA equals HEAD, and a behaviour smoke test passes. Answers GO or NO-GO. |
-| `rocket rollback --target <repo> [--to <deployment\|image>]` | `rocket_rollback` | The rollback hierarchy, fastest first: flag, alias repoint, image pin, git revert. |
-| `rocket eval-gate --baseline <ref> [--floor <n>]` | `rocket_eval_gate` | Gates a release on regression against a rolling baseline plus an absolute floor. |
+| `rocket audit <workflow file or workflows dir>` | `rocket_audit` | Checks for unpinned actions, pwn requests and path filters on required checks, and runs actionlint and zizmor if installed. Gives P0 and P1 findings with fixes. |
+| `rocket verify --target <repo\|url> [--sha <expected>] [--deployed-sha <live>]` | `rocket_verify` | Compares the live SHA you pass with the expected one. Answers GO or NO-GO, and NO-GO when the live SHA is unknown. The behaviour smoke test is not built yet. |
+| `rocket rollback --target <repo> [--to <deployment\|image>]` | `rocket_rollback` | Prints the rollback plan, fastest first: flag, the lane's repoint or image pin, git revert. Plan only. |
+| `rocket eval-gate --baseline <scores.json> --candidate <scores.json> [--floor <n>]` | `rocket_eval_gate` | Gates a release on regression against a baseline file plus an absolute floor. Without `--candidate`, and always over MCP, it grades rocket's own golden tasks, not your agent. |
 | `rocket migrate-plan --diff <schema-diff>` | `rocket_migrate_plan` | The expand-contract three-phase plan; refuses a destructive change coupled with dependent code. Plan only. |
-| `rocket preview reap --repo <repo> [--older-than <d>]` | `rocket_preview_reap` | Lists, then tears down, leaked preview environments. |
-| `rocket doctor` | | Checks the toolbelt: act, actionlint, zizmor, gh, secrets, a searchable brain, a green eval. |
+| `rocket preview reap --repo <repo> [--older-than <d>]` | `rocket_preview_reap` | Prints the clean-up steps for leaked preview environments, list first. Plan only. |
+| `rocket doctor` | | Checks that act, actionlint, zizmor and gh are installed and that the keys are present. Only a missing actionlint fails it. |
 
 Every read path takes `--json`. Exit 0 means clean; non-zero means a finding, a NO-GO or a refusal. Each MCP tool is a
 thin wrapper over the same core the CLI calls, so the two never drift. The plugin brings the skills, the two
@@ -144,7 +144,8 @@ sub-agents (a pipeline auditor and a deploy verifier), the house-law hooks and t
 2. Eval-gated CI: block on regression, not an absolute floor (a dual threshold: a floor plus a Welch's t delta against
    a rolling baseline). The gate is the evolving golden dataset, with no self-grading.
 3. Vercel: one push at a time, through Git integration only, with "Require Verified Commits" off, no deploy-hook
-   workflows and no manual `vercel --prod`. rocket's PreToolUse hook enforces this.
+   workflows and no manual `vercel --prod`. rocket's PreToolUse hook blocks `vercel --prod` and warns on a push that
+   names `main`.
 
 **The boundary.** rocket owns the pipeline and the deploy, end to end, and only that. Product features go to pixel
 (frontend), turbo (backend) and pebble (mobile); secrets at rest to hush; error monitoring to canary; the schema to

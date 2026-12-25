@@ -155,7 +155,7 @@ const TOOLS: readonly ToolDef[] = [
   {
     name: "rocket_verify",
     description:
-      "Both-axes deploy check: (a) deployed SHA == HEAD, (b) behavior smoke. Emits GO/NO-GO. REFUSES to trust a checkmark; defaults to NO-GO when it cannot verify (never GO under uncertainty). Point target at a fixture dir with deployed.json, or pass expectedSha/deployedSha.",
+      "Right-artifact deploy check: deployed SHA == HEAD. Emits GO/NO-GO. Fetches nothing and runs no behavior smoke, so a GO does not prove the deploy behaves: smoke a real path yourself. REFUSES to trust a checkmark; defaults to NO-GO when it cannot verify (never GO under uncertainty). Point target at a fixture dir with deployed.json, or pass expectedSha/deployedSha.",
     longRunning: true,
     inputSchema: {
       type: "object",
@@ -175,7 +175,7 @@ const TOOLS: readonly ToolDef[] = [
   {
     name: "rocket_rollback",
     description:
-      "Execute the rollback hierarchy fastest-first (flag → alias re-point → image-pin → git-revert). Prints the prior-good ID/mechanism. Fly has no one-command rollback — rocket names the image-pin equivalent explicitly (guard-don't-guess).",
+      "Print the rollback plan fastest-first (flag → the lane's re-point or image-pin → git-revert). PLAN-ONLY: runs none of it, so a success result means a plan was printed, not that anything was rolled back. Fly has no one-command rollback — rocket names the image-pin equivalent explicitly (guard-don't-guess).",
     inputSchema: {
       type: "object",
       properties: {
@@ -228,7 +228,7 @@ const TOOLS: readonly ToolDef[] = [
   {
     name: "rocket_preview_reap",
     description:
-      "Tear down leaked preview environments (the reaper the platform won't run). Lists orphans FIRST — never blind-deletes. Optionally restrict to previews older than N days.",
+      "Print the clean-up plan for leaked preview environments: list orphans FIRST, never blind-delete. PLAN-ONLY: lists and deletes nothing itself. Optionally restrict the plan to previews older than N days.",
     inputSchema: {
       type: "object",
       properties: {

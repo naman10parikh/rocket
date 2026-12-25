@@ -47,7 +47,7 @@ loadDotenv();
 const program = new Command();
 program
     .name("rocket")
-    .description("release-engineering employee — wire CI, prove a deploy is real, roll it back. Verify, don't trust the checkmark.")
+    .description("release-engineering employee — wire CI, prove the right SHA is live, plan the rollback. Verify, don't trust the checkmark.")
     .version(readVersion(), "-v, --version", "print rocket's version");
 // ── wire — THE acceptance test (generate an actionlint-clean workflow + deploy config) ──
 program
@@ -76,10 +76,10 @@ program
     const r = runAudit(path);
     process.exit(emit(r, Boolean(opts.json)));
 });
-// ── verify — both-axes deploy check; refuses to read a checkmark (read command → --json) ──
+// ── verify — SHA deploy check; refuses to read a checkmark (read command → --json) ──
 program
     .command("verify")
-    .description("both-axes deploy check: deployed SHA == HEAD (+ behavior smoke). Emits GO/NO-GO. Refuses to trust a checkmark")
+    .description("right-artifact deploy check: deployed SHA == HEAD. Emits GO/NO-GO. Fetches nothing and runs no behavior smoke, so smoke a real path yourself. Refuses to trust a checkmark")
     .requiredOption("--target <repo|url>", "a fixture dir (with deployed.json), repo path, or URL")
     .option("--sha <expected>", "expected HEAD SHA (else read from the fixture)")
     .option("--deployed-sha <sha>", "the live deployed SHA override (else read from the fixture)")
@@ -93,7 +93,7 @@ program
 // ── rollback — the rollback hierarchy fastest-first ──
 program
     .command("rollback")
-    .description("execute the rollback hierarchy fastest-first (flag → alias re-point → image-pin → git-revert)")
+    .description("print the rollback plan fastest-first (flag → the lane's re-point or image-pin → git-revert). PLAN-ONLY: runs none of it")
     .requiredOption("--target <repo>", "the target repo")
     .option("--to <deployment-id|image>", "the prior good deployment ID / image to roll back to")
     .option("--lane <lane>", "deploy lane: vercel|fly|cloudflare|railway (default vercel)")
@@ -128,11 +128,11 @@ program
     const r = runMigratePlan({ diff: opts.diff, dependentInSameDeploy: !opts.decoupled });
     process.exit(emit(r, Boolean(opts.json)));
 });
-// ── preview reap — tear down leaked preview envs (list orphans first) ──
+// ── preview reap — plan the clean-up of leaked preview envs (list orphans first) ──
 const preview = program.command("preview").description("preview-environment operations");
 preview
     .command("reap")
-    .description("tear down leaked preview environments (list orphans FIRST — never blind-delete)")
+    .description("print the clean-up plan for leaked preview environments (list orphans FIRST — never blind-delete). PLAN-ONLY: lists and deletes nothing itself")
     .requiredOption("--repo <repo>", "the repo whose preview envs to reap")
     .option("--older-than <days>", "only reap previews older than N days", (v) => Number(v))
     .option("--json", "machine-readable JSON output")
