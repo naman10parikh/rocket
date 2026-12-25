@@ -5,7 +5,7 @@
 // JSON endpoints that render real on-disk data:
 //   GET /api/brain            → { files:[{name,slug}] }            (glob brain/*.md, dynamic — never a hardcoded list)
 //   GET /api/brain/<slug>     → { name, slug, markdown, links:[] } (one artifact + its resolved [[wikilinks]])
-//   GET /api/runs             → { runs:[…] }                       (logs/runs.jsonl, newest first, with GO/NO-GO + evidence + cost/latency)
+//   GET /api/runs             → { runs:[…] }                       (logs/runs.jsonl, newest 200 first plus the total count, with GO/NO-GO + evidence + cost/latency)
 //   GET /api/evals            → { gate, tasks:[…], byLevel, passRate, regressed, baselineAt } (HOUSE LAW 2 delta visible)
 //   GET /api/ask?q=…          → { query, hits:[{rank,path,score,context}] } (BM25 over brain/ via memory-search.sh — the release-eng oracle)
 //
@@ -85,7 +85,7 @@ function readBrainArtifact(slug) {
 // Parse logs/runs.jsonl (append-only audit trail). Newest first. Skip malformed
 // lines rather than 500 (a half-written line during a concurrent append must not blank the view).
 function readRuns(limit = 200) {
-  if (!existsSync(RUNS_FILE)) return [];
+  if (!existsSync(RUNS_FILE)) return { runs: [], total: 0 };
   const lines = readFileSync(RUNS_FILE, "utf8").split("\n").filter((l) => l.trim());
   const runs = [];
   for (const line of lines) {
@@ -96,7 +96,7 @@ function readRuns(limit = 200) {
     }
   }
   runs.reverse(); // newest first
-  return runs.slice(0, limit);
+  return { runs: runs.slice(0, limit), total: runs.length }; // total lets the page say when the list is cut
 }
 
 // ── view 3: eval scores ──────────────────────────────────────────────────
@@ -115,6 +115,9 @@ function readEvalGrid(liveJson) {
   }
   const failedIds = new Set((liveJson?.failures ?? []).map((f) => f.id ?? f.file).filter(Boolean));
   const scores = baseline.scores || {};
+  const hasBaseline = Object.keys(scores).length > 0; // false ⇒ nothing to compare with, so "no regression" proves nothing
+  // the ids the live run graded; a baseline task outside this list was deleted, renamed or moved tier, so it did not pass
+  const ran = Array.isArray(liveJson?.ran) ? new Set(liveJson.ran) : null;
   // a failing task the baseline has not seen yet still gets a row, or the grid would hide a red CI
   const tasks = [...new Set([...Object.keys(scores), ...failedIds])]
     .sort()
@@ -122,13 +125,14 @@ function readEvalGrid(liveJson) {
       const baselineScore = scores[id] ?? null;
       const failedNow = failedIds.has(id);
       // grid renders current verdict; with no live run there is no verdict, so never copy the baseline as a PASS
-      const liveScore = !liveJson ? null : failedNow ? 0 : 1; // golden tasks are binary (eval/run.mjs)
+      const ranNow = Boolean(liveJson) && (failedNow || !ran || ran.has(id));
+      const liveScore = !ranNow ? null : failedNow ? 0 : 1; // golden tasks are binary (eval/run.mjs)
       return {
         id,
         baseline: baselineScore,
         live: liveScore,
-        delta: liveJson && baselineScore !== null ? liveScore - baselineScore : null, // <0 ⇒ regression (the gate's reason to fail)
-        result: !liveJson ? "NOT RUN" : failedNow ? "FAIL" : "PASS",
+        delta: ranNow && baselineScore !== null ? liveScore - baselineScore : null, // <0 ⇒ regression (the gate's reason to fail)
+        result: !ranNow ? "NOT RUN" : failedNow ? "FAIL" : "PASS",
       };
     });
   const regressed = tasks.some((t) => t.delta < 0);
@@ -140,6 +144,8 @@ function readEvalGrid(liveJson) {
     regressed, // HOUSE LAW 2: block on REGRESSION, not an absolute floor
     evalRan: Boolean(liveJson), // false ⇒ the live run gave no result: the grid is baseline only
     ciBlocking: Boolean(liveJson) && !regressed && (liveJson.failures?.length ?? 0) === 0,
+    hasBaseline,
+    notRun: tasks.filter((t) => t.result === "NOT RUN").length,
     tasks,
   };
 }
@@ -206,7 +212,8 @@ function ask(query) {
       [MEMORY_SEARCH, query, "--limit", "5", "--brain-only"],
       { cwd: REPO, timeout: 30_000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => {
-        if (err && !stdout) return resolve({ query, hits: [], error: String(err.message || err) });
+        // the script exits 0 even with no hits, so any error means the output is cut short: never serve it as the answer
+        if (err) return resolve({ query, hits: [], error: String(err.message || err) });
         resolve({ query, hits: parseMemorySearch(stdout || "") });
       }
     );
@@ -239,7 +246,7 @@ const server = createServer(async (req, res) => {
       const art = readBrainArtifact(slug);
       return art ? sendJson(res, 200, art) : sendJson(res, 404, { error: `no brain artifact: ${slug}` });
     }
-    if (path === "/api/runs") return sendJson(res, 200, { runs: readRuns() });
+    if (path === "/api/runs") return sendJson(res, 200, readRuns());
     if (path === "/api/evals") {
       const live = await runEvalJson();
       return sendJson(res, 200, readEvalGrid(live));
