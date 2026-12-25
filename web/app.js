@@ -36,7 +36,7 @@ async function getJSON(url) {
 }
 
 // ── tiny markdown renderer (zero-dep; enough for brain/*.md) ────────────────
-// Handles: #/##/### headings, **bold**, `code`, ``` fences, > quotes, -/* lists,
+// Handles: #/##/### headings, **bold**, `code`, ``` fences, > quotes, -/* and 1. lists,
 // pipe tables, hr, [[wikilinks]] (resolved against the artifact's link set), paragraphs.
 function renderMarkdown(md, links = []) {
   const linkExists = new Map(links.map((l) => [l.target, l.exists]));
@@ -44,8 +44,10 @@ function renderMarkdown(md, links = []) {
   let out = "";
   let i = 0;
   const inline = (text) => {
-    let t = esc(text);
-    // wikilinks first (before other inline) — [[Target|alias]] / [[Target]]
+    // code spans first: their text is final, so it is set aside until the other rules have run
+    const spans = [];
+    let t = esc(text).replace(/`([^`]+)`/g, (_, code) => `\u0000${spans.push(code) - 1}\u0000`);
+    // wikilinks next (before the other rules) — [[Target|alias]] / [[Target]]
     t = t.replace(/\[\[([^\]]+)\]\]/g, (_, raw) => {
       const [target, alias] = raw.split("|").map((s) => s.trim());
       const label = alias || target;
@@ -54,9 +56,8 @@ function renderMarkdown(md, links = []) {
       return `<a class="wikilink dangling" title="not in brain/">${esc(label)}</a>`;
     });
     t = t.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
     t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    return t;
+    return t.replace(/\u0000(\d+)\u0000/g, (_, n) => `<code>${spans[n]}</code>`);
   };
   while (i < lines.length) {
     const line = lines[i];
@@ -119,6 +120,17 @@ function renderMarkdown(md, links = []) {
       out += `<ul>${items}</ul>`;
       continue;
     }
+    // numbered list (keeps its first number, so a list split by another block counts on)
+    const nm = line.match(/^\s*(\d{1,3})\.\s+/);
+    if (nm) {
+      let items = "";
+      while (i < lines.length && /^\s*\d{1,3}\.\s+/.test(lines[i])) {
+        items += `<li>${inline(lines[i].replace(/^\s*\d{1,3}\.\s+/, ""))}</li>`;
+        i++;
+      }
+      out += `<ol start="${nm[1]}">${items}</ol>`;
+      continue;
+    }
     // blank
     if (line.trim() === "") {
       i++;
@@ -127,7 +139,7 @@ function renderMarkdown(md, links = []) {
     // paragraph (gather until blank)
     let para = line;
     i++;
-    while (i < lines.length && lines[i].trim() !== "" && !/^(#{1,4}\s|>\s?|\s*[-*]\s|```|---)/.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() !== "" && !/^(#{1,4}\s|>\s?|\s*[-*]\s|\s*\d{1,3}\.\s|```|---)/.test(lines[i])) {
       para += " " + lines[i++];
     }
     out += `<p>${inline(para)}</p>`;
@@ -209,9 +221,9 @@ function fmtTime(ts) {
 
 async function viewRuns() {
   setLoading("loading the run log");
-  let runs;
+  let runs, total;
   try {
-    ({ runs } = await getJSON("/api/runs"));
+    ({ runs, total } = await getJSON("/api/runs"));
   } catch (e) {
     return root().replaceChildren(h("div", { class: "err" }, `failed to load runs: ${e.message}`));
   }
@@ -219,7 +231,8 @@ async function viewRuns() {
     "div",
     { class: "view-head" },
     h("h2", {}, "Run log"),
-    h("p", { class: "sub" }, "Every wire / verify / rollback with its GO/NO-GO decision + SHA/behavior evidence — the append-only audit trail (HOUSE LAW: verify-don't-trust).")
+    h("p", { class: "sub" }, "Every wire / verify / rollback with its GO/NO-GO decision + SHA/behavior evidence — the append-only audit trail (HOUSE LAW: verify-don't-trust)."),
+    total > runs.length ? h("p", { class: "ask-hint" }, `Showing the newest ${runs.length} of ${total} runs. The older ones are in logs/runs.jsonl.`) : null
   );
   if (!runs.length) {
     return root().replaceChildren(head, h("div", { class: "empty" }, "no runs yet — run `rocket verify <target>` to populate logs/runs.jsonl."));
@@ -266,18 +279,30 @@ async function viewEvals() {
   const bl = data.byLevel || {};
   const lvlStat = (k) => (bl[k] ? `${bl[k].pass}/${bl[k].pass + bl[k].fail + bl[k].deferred}` : "—");
   const passPct = data.passRate != null ? `${Math.round(data.passRate * 100)}%` : "—";
+  // any failed task makes the eval run red (eval/run.mjs), so only a full pass is green; no run has no colour
+  const passCls = data.passRate == null ? "" : data.passRate === 1 ? " ok" : " bad";
   const summary = h(
     "div",
     { class: "eval-summary" },
-    h("div", { class: "stat" }, h("div", { class: "label" }, "Pass rate"), h("div", { class: "value ok" }, passPct)),
+    h("div", { class: "stat" }, h("div", { class: "label" }, "Pass rate"), h("div", { class: "value" + passCls }, passPct)),
     h("div", { class: "stat" }, h("div", { class: "label" }, "L1 (deterministic)"), h("div", { class: "value" }, lvlStat("L1"))),
     h("div", { class: "stat" }, h("div", { class: "label" }, "L2 (behavioral)"), h("div", { class: "value" }, lvlStat("L2"))),
     h("div", { class: "stat" }, h("div", { class: "label" }, "L3 (judge)"), h("div", { class: "value" }, bl.L3 ? `${bl.L3.deferred} defer` : "—"))
   );
+  // every reason the page may not say "no regression"; null means the comparison really happened and is clean
+  const problem = !data.evalRan
+    ? "EVAL DID NOT RUN — baseline only, no verdict"
+    : data.regressed
+      ? "REGRESSION DETECTED — merge blocked"
+      : !data.hasBaseline
+        ? "NO BASELINE — eval/baseline.json is missing, broken or empty, so nothing was compared"
+        : data.notRun
+          ? `BASELINE TASKS THAT DID NOT RUN: ${data.notRun} — no full verdict, see grid`
+          : null;
   const gate = h(
     "div",
-    { class: "gate-banner " + (data.regressed || !data.evalRan ? "red" : "green") },
-    `gate: ${data.gate}  →  ${!data.evalRan ? "EVAL DID NOT RUN — baseline only, no verdict" : data.regressed ? "REGRESSION DETECTED — merge blocked" : "no regression vs baseline — " + (data.ciBlocking ? "CI green" : "see grid")}`
+    { class: "gate-banner " + (problem ? "red" : "green") },
+    `gate: ${data.gate}  →  ${problem || "no regression vs baseline — " + (data.ciBlocking ? "CI green" : "see grid")}`
   );
   const rows = (data.tasks || []).map((t) => {
     const deltaCls = t.delta < 0 ? "down" : t.delta > 0 ? "up" : "flat";

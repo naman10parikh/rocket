@@ -216,7 +216,7 @@ if (seedBaseline) {
 }
 
 if (asJson) {
-  process.stdout.write(JSON.stringify({ total: results.length, byLevel, passRate, failures: failures.map((f) => ({ id: f.spec.id, file: f.spec._file, reasons: f.reasons })) }, null, 2) + "\n");
+  process.stdout.write(JSON.stringify({ total: results.length, ran: graded.map((r) => r.spec.id ?? r.spec._file), byLevel, passRate, failures: failures.map((f) => ({ id: f.spec.id, file: f.spec._file, reasons: f.reasons })) }, null, 2) + "\n");
 } else {
   process.stdout.write("\n  rocket eval pyramid — golden tasks (brain/BATTLE-TESTED-SCENARIOS.md)\n");
   process.stdout.write("  ─────────────────────────────────────────────────────────────────\n");

@@ -139,7 +139,7 @@ async function main() {
     assert(gridRows > 0, `eval grid renders ≥1 golden-task row (got ${gridRows})`);
     const gateBanner = await page.$eval(".gate-banner", (e) => e.textContent);
     assert(/no-regression/i.test(gateBanner), "the HOUSE-LAW-2 gate banner is shown (regression-not-floor)");
-    const passRate = await page.$eval(".eval-summary .stat .value.ok", (e) => e.textContent.trim());
+    const passRate = await page.$eval(".eval-summary .stat .value", (e) => e.textContent.trim());
     assert(/%$/.test(passRate), `a pass-rate is rendered (got "${passRate}")`);
     await page.screenshot({ path: join(SHOTS, "03-evals.png"), fullPage: true });
 
