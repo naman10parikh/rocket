@@ -279,6 +279,8 @@ function callTool(name, args) {
 }
 /** Dispatch a single JSON-RPC request → a response (or null for a notification with no id). */
 function handle(req) {
+    if (req.id === undefined)
+        return null; // a message without an id is a notification: it gets no answer.
     const id = req.id ?? null;
     switch (req.method) {
         case "initialize":
@@ -306,8 +308,6 @@ function handle(req) {
             return { jsonrpc: "2.0", id, result: {} };
         default:
             // Unknown method → JSON-RPC "Method not found" (-32601), never a crash.
-            if (req.id === undefined)
-                return null; // a notification we don't handle.
             return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${req.method}` } };
     }
 }
@@ -325,6 +325,11 @@ function main() {
         catch {
             // Parse error (-32700). We have no id, so reply with a null-id error per JSON-RPC.
             process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }) + "\n");
+            return;
+        }
+        if (typeof req !== "object" || req === null || Array.isArray(req)) {
+            // Valid JSON but no request (null, a number, a text, a list): say so and go on. Reading null's id would stop the server.
+            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } }) + "\n");
             return;
         }
         const res = handle(req);

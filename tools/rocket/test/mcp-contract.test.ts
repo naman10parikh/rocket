@@ -127,6 +127,15 @@ test("tools/call rocket_audit on the bad-workflow fixture round-trips a real fin
   assert.ok(Array.isArray(payload.findings) && payload.findings.length > 0, "real findings came back through the MCP surface");
 });
 
+test("a line that holds no request gets -32600, a message without an id gets no answer, and the server goes on", () => {
+  const lines = ["null", "5", '"hi"', "[]", '{"jsonrpc":"2.0","method":"notifications/cancelled"}', '{"jsonrpc":"2.0","method":"ping"}', '{"jsonrpc":"2.0","id":7,"method":"ping"}'];
+  const r = spawnSync(process.execPath, [SERVER], { input: lines.join("\n") + "\n", encoding: "utf8", cwd: REPO_ROOT });
+  assert.equal(r.status, 0, r.stderr);
+  const invalid = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
+  const answers = r.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(answers, [invalid, invalid, invalid, invalid, { jsonrpc: "2.0", id: 7, result: {} }]);
+});
+
 test("an unknown method degrades to JSON-RPC -32601, not a crash", async () => {
   const res = await rpc([{ jsonrpc: "2.0", id: 4, method: "does/not/exist" }]);
   const err = res.get(4);

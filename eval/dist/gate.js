@@ -58,12 +58,29 @@ export function welchsTTest(baseline, candidate) {
     return (mean(candidate) - mean(baseline)) / se;
 }
 /**
+ * Refuse scores the gate cannot grade. A score is a number from 0 to 1 (true and false count as 1 and 0), but a scores
+ * file is unchecked JSON: added up as they are, "0", 45 or null can clear the floor or hide a drop.
+ */
+function checkScores(name, scores) {
+    const entries = Object.entries(scores ?? {});
+    if (entries.length === 0)
+        throw new Error(`the ${name} holds no scores.`);
+    for (const [id, s] of entries) {
+        if (typeof s === "boolean" || (typeof s === "number" && s >= 0 && s <= 1))
+            continue;
+        throw new Error(`the ${name} score for ${id} is ${JSON.stringify(s)}, not a number from 0 to 1.`);
+    }
+}
+/**
  * The gate: PASS iff the candidate clears the absolute floor AND shows no significant regression vs baseline.
+ * Throws when a file holds no scores, or a value that is not a score: that is no verdict, never a PASS.
  * @param baselineScores the committed rolling baseline (per-task scores).
  * @param candidateScores the new run's per-task scores.
  * @param floor the absolute floor (default 0.8) — a mean below this is a catastrophic drop, FAIL.
  */
 export function gate(baselineScores, candidateScores, floor = 0.8) {
+    checkScores("baseline", baselineScores);
+    checkScores("candidate", candidateScores);
     const baseVals = Object.values(baselineScores);
     const candVals = Object.values(candidateScores);
     const candidateMean = mean(candVals);
@@ -141,7 +158,14 @@ if (invokedDirectly) {
                 candidateScores[f.id] = 0.0;
     }
     const floor = val("--floor") ? Number(val("--floor")) : 0.8;
-    const result = gate(baseline.scores, candidateScores, floor);
+    let result;
+    try {
+        result = gate(baseline.scores, candidateScores, floor);
+    }
+    catch (err) {
+        process.stderr.write(`gate: ${err.message}\n`);
+        process.exit(2);
+    }
     const json = has("--json");
     if (json)
         process.stdout.write(JSON.stringify(result, null, 2) + "\n");

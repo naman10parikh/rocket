@@ -68,9 +68,10 @@ const RULES: ReadonlyArray<readonly [RegExp, ChangeKind, boolean, boolean]> = [
   [/\bdrop\s+(column\b|constraint\b)|\bdrop\s+(if\s+exists\s+)?["`]?\w+["`]?(\s+(cascade|restrict))?\s*(,|;|$)/i, "drop-column", false, true],
   [/\brename\s+table\b|\balter\s+table\s+\S+\s+rename\s+to\b/i, "rename-table", false, true],
   [/\brename\s+(column\b)|\brename\s+\w+\s+to\b/i, "rename-column", false, true],
-  [/\balter\s+(column\b|.*\btype\b)|\b::\s*\w+/i, "alter-type", false, true],
-  // any other DROP, a quoted RENAME, or MySQL's MODIFY/CHANGE: an ADD or CREATE on the same line must not hide it.
-  [/\bdrop\s+["`\w]|\brename\s+["`]|\balter\s+table\s+(?:\S+\s+|.*,\s*)(?:modify|change)\s/i, "unknown", false, true],
+  // `ALTER b TYPE`, not any ALTER with the word on its line: `ADD COLUMN type text` is an addition.
+  [/\balter\s+(column\b|type\b|(?!table\b)\S+\s+(set\s+data\s+)?type\b)|\b::\s*\w+/i, "alter-type", false, true],
+  // any other DROP or RENAME, a column's ALTER, or MySQL's MODIFY/CHANGE: an ADD or CREATE beside it must not hide it.
+  [/\bdrop\s+\S|\brename\s+\S|\balter\b[^;]*\balter\s+(?!table\b)\S|\balter\s+table\s+(?:if\s+exists\s+)?(?:`[^`]+`\s+|\S+\s+|.*,\s*)(?:modify|change)\s/i, "unknown", false, true],
   // NOT NULL with nothing to fill it: fails on a table with rows, and old code's inserts break. Read per column clause.
   [/\badd\s+(?:\([^)]*\)|(?!\b(?:default|generated|identity|auto_increment|(?:big|small)?serial)\b)[^,;(])*?\bnot\s+null\b(?!(?:\([^)]*\)|[^,;(])*\b(?:default|generated|identity|auto_increment)\b)/i, "add-required-column", false, true],
   [/\bcreate\s+table\b|\+\s*model\s+\w+/i, "add-table", true, false],
@@ -106,9 +107,19 @@ export function classifyMigration(
   dependentCodeInSameDeploy = true,
 ): ExpandContractResult {
   const changes: ClassifiedChange[] = [];
-  for (const line of diff.split(/\r?\n/)) {
+  const lines = diff.split(/\r?\n/).filter((line) => !/^\s*(--|#)/.test(line));
+  for (const line of lines) {
     const c = classifyLine(line);
     if (c) changes.push(c);
+  }
+  // A line is not always a whole change: a new column's NOT NULL can stand on the next line, and a second statement can
+  // follow an addition on the same line. So before the diff counts as additive, read each whole statement too.
+  if (!changes.some((c) => c.destructive)) {
+    // a statement ends at a semicolon, or before a line that starts with ALTER TABLE or GO (a line that starts with ALTER alone can be a clause)
+    for (const statement of lines.join("\n").split(/;|\n(?=[ \t]*(?:alter\s+table|go)\b)/i)) {
+      const c = classifyLine(statement.replace(/\s+/g, " "));
+      if (c?.destructive) changes.push(c);
+    }
   }
 
   const hasDestructive = changes.some((c) => c.destructive);

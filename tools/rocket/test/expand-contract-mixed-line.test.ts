@@ -10,6 +10,12 @@ test("expand-contract: MODIFY, CHANGE and other DROPs next to an addition are re
     "ALTER TABLE users ADD COLUMN mail varchar(255), CHANGE name full_name text;",
     "CREATE TABLE people (id int); DROP VIEW user_names;",
     "ALTER TABLE users ADD COLUMN mail text; DROP SCHEMA legacy CASCADE;",
+    "ALTER TABLE users ADD COLUMN mail text, RENAME TO people;",
+    "ALTER TABLE users ADD COLUMN mail text, ALTER age SET NOT NULL;",
+    "CREATE TABLE people (id int); ALTER TABLE users ENABLE ROW LEVEL SECURITY;",
+    "ALTER TABLE users ADD COLUMN mail text\n  NOT NULL;",
+    "ALTER TABLE users ADD COLUMN mail text,\n  MODIFY COLUMN age tinyint;",
+    "ALTER TABLE users ADD COLUMN mail text,\n  ALTER age SET NOT NULL, ADD COLUMN nick text;",
   ];
   for (const diff of diffs) {
     const r = classifyMigration(diff, true);
@@ -20,4 +26,9 @@ test("expand-contract: MODIFY, CHANGE and other DROPs next to an addition are re
 
 test("expand-contract: two additions on one line stay additive", () => {
   assert.equal(classifyMigration("ALTER TABLE users ADD COLUMN change_note text, ADD COLUMN drop_reason text;").refusal, null);
+});
+
+test("expand-contract: a new column named type, or a second addition after a semicolon, stays additive", () => {
+  assert.equal(classifyMigration("ALTER TABLE events ADD COLUMN type text;").refusal, null);
+  assert.equal(classifyMigration("ALTER TABLE posts ADD COLUMN body text; ALTER PUBLICATION live ADD TABLE posts;").refusal, null);
 });

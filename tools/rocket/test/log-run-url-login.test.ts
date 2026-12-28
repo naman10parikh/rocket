@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 
-test("logRun: hides the login part of a URL in target and evidence", async () => {
+test("logRun: hides the login part, the query and the fragment of a URL in target and evidence", async () => {
   const root = mkdtempSync(join(tmpdir(), "rocket-log-"));
   try {
     writeFileSync(join(root, "dsip.json"), "{}"); // the repo-root marker
@@ -20,6 +20,8 @@ test("logRun: hides the login part of a URL in target and evidence", async () =>
       "https://x-access-token:not-a-real-token@github.com/acme/app.git",
       "https://user:not-a-real-token@with-at@github.com/acme/app.git",
       "https://app.example/path",
+      "https://app.example/path?_vercel_share=not-a-real-token&b=1",
+      "https://app.example/path#not-a-real-token",
       42, // a deployed.json target that is not text: logged as it is, never a crash
     ];
     for (const target of targets) logRun({ ...entry, evidence: `plan for ${target}`, target });
@@ -31,8 +33,9 @@ test("logRun: hides the login part of a URL in target and evidence", async () =>
       .split("\n")
       .map((l) => JSON.parse(l) as { target: unknown; evidence: string });
     const hidden = "https://***@github.com/acme/app.git";
-    assert.deepEqual(lines.map((l) => l.target), [hidden, hidden, "https://app.example/path", 42]);
-    assert.deepEqual(lines.map((l) => l.evidence), [`plan for ${hidden}`, `plan for ${hidden}`, "plan for https://app.example/path", "plan for 42"]);
+    const shown = [hidden, hidden, "https://app.example/path", "https://app.example/path?***", "https://app.example/path#***", 42];
+    assert.deepEqual(lines.map((l) => l.target), shown);
+    assert.deepEqual(lines.map((l) => l.evidence), shown.map((target) => `plan for ${target}`));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

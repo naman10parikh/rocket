@@ -42,3 +42,13 @@ test("hooks: the guard blocks vercel --prod and its message offers no exception"
   assert.match(r.stderr, /ask a person to run it/);
   assert.doesNotMatch(r.stderr, /ONLY if Git integration/);
 });
+
+test("hooks: the guard blocks vercel --prod with a version in the name, and lets a preview deploy pass", () => {
+  const status = (command: string): number | null => {
+    const input = JSON.stringify({ tool_name: "Bash", tool_input: { command } });
+    return spawnSync("bash", [join(HOOKS, "house-law-guard.sh")], { encoding: "utf8", input }).status;
+  };
+  assert.equal(status("npx vercel@latest --prod --yes"), 2);
+  assert.equal(status("pnpm dlx vercel@44.1.0 deploy --prod"), 2);
+  assert.equal(status("npx vercel@latest deploy"), 0);
+});

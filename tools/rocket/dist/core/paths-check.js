@@ -18,7 +18,8 @@
  * Pure + text-based (survives malformed YAML, reports line numbers) + no network.
  */
 const TRIGGER = /^\s*(pull_request|pull_request_target|push)\s*:/;
-const PATHS_KEY = /^\s*(paths|paths-ignore)\s*:/;
+const ON_KEY = /^(['"]?)on\1\s*:/;
+const PATHS_KEY = /^(?:\s*|[^#]*[{,]\s*)(['"]?)paths(?:-ignore)?\1\s*:/; // on its own line, or in a map: `on: {push: {paths: [src/**]}}`
 const EMPTY_GLOB = /['"]?\.\/\*\*['"]?/; // "./**" — globs to nothing in GHA path filters.
 /**
  * Scan a workflow's raw text for the path-filter-as-required-check hazard.
@@ -41,11 +42,10 @@ export function checkPathsAsRequired(workflowText, requiredCheckNames) {
             workflowName = nameM[1].trim();
         // crude but robust trigger-block tracking: a top-level `on:` opens the trigger area; the next
         // top-level key (a non-indented line that isn't a comment/blank) closes it.
-        if (/^on\s*:/.test(line)) {
+        if (ON_KEY.test(line)) {
             inTriggers = true;
-            continue;
         }
-        if (inTriggers && /^\S/.test(line) && !/^on\s*:/.test(line) && !/^\s*#/.test(line)) {
+        else if (inTriggers && /^\S/.test(line) && !/^\s*#/.test(line)) {
             inTriggers = false;
         }
         if (TRIGGER.test(line))

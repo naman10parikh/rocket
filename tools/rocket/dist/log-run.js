@@ -43,11 +43,12 @@ export function runLogPath(repoRoot) {
     return join(repoRoot ?? findRepoRoot(), "logs", "runs.jsonl");
 }
 /**
- * Hide the login part of any URL (`https://user:token@host`): the log is committable, so a token must not reach it.
+ * Hide the login part of any URL (`https://user:token@host`), and its query and fragment (a Vercel share link carries its
+ * token there): the log is committable, so a token must not reach it.
  * A target read from deployed.json is unchecked JSON, so a value that is not text passes through and never throws.
  */
-function hideUrlLogin(text) {
-    return typeof text === "string" ? text.replace(/(:\/\/)[^\s/]+@/g, "$1***@") : text;
+function hideUrlSecrets(text) {
+    return typeof text === "string" ? text.replace(/(:\/\/)[^\s/]+@/g, "$1***@").replace(/(:\/\/[^\s?#]*[?#])\S+/g, "$1***") : text;
 }
 /**
  * Append one deploy-decision line to `logs/runs.jsonl` (append-only; creates logs/ if absent).
@@ -62,8 +63,8 @@ export function logRun(entry) {
         durationMs: entry.durationMs,
         command: entry.command,
         decision: entry.decision,
-        evidence: hideUrlLogin(entry.evidence),
-        ...(entry.target !== undefined ? { target: hideUrlLogin(entry.target) } : {}),
+        evidence: hideUrlSecrets(entry.evidence),
+        ...(entry.target !== undefined ? { target: hideUrlSecrets(entry.target) } : {}),
         ...(entry.coldStartMs !== undefined ? { coldStartMs: entry.coldStartMs } : {}),
         ...(entry.toolCalls !== undefined ? { toolCalls: entry.toolCalls } : {}),
         // OTel GenAI span shape (gen_ai.* + duration) where cheap — the 2026 cross-vendor standard.

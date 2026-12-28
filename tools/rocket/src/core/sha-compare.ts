@@ -62,12 +62,13 @@ export function compareSha(input: ShaCompareInput): ShaCompareResult {
   const { headSha, deployedSha, ci } = input;
 
   // Worst case first (RQ5 / P1): we could not read the live SHA → cannot verify → NO-GO, never GO.
-  if (deployedSha === null) {
+  // deployed.json is unchecked JSON: a short SHA of digits alone, written without quotes, arrives as a number.
+  if (typeof deployedSha !== "string" || typeof headSha !== "string") {
     return {
       decision: "NO-GO",
       stale: false,
       reason:
-        "cannot determine the live deployed SHA (network down / no build stamp) — verify-don't-assume: NO-GO. A green CI proves neither the right artifact nor a reachable prod.",
+        "cannot determine the live deployed SHA (network down / no build stamp / a SHA that is not quoted text) — verify-don't-assume: NO-GO. A green CI proves neither the right artifact nor a reachable prod.",
       headSha,
       deployedSha: null,
     };

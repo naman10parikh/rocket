@@ -43,7 +43,8 @@ fi
 # A manual `vercel --prod` (or `vercel deploy --prod`) bypasses the Git-integration
 # pipeline that is rocket's source of truth → BLOCK. (P12: a manual/hook deploy
 # alongside Git integration duplicate-triggers and cancels on Hobby's 1 build slot.)
-if printf '%s' "$cmd" | grep -Eq 'vercel([[:space:]]+[^|;&]*)?[[:space:]]--prod\b'; then
+# The name may carry a version: `npx vercel@latest --prod` is the same deploy.
+if printf '%s' "$cmd" | grep -Eq 'vercel(@[^[:space:]|;&]+)?([[:space:]]+[^|;&]*)?[[:space:]]--prod\b'; then
   echo "rocket HOUSE LAW 3 — BLOCKED: 'vercel --prod' bypasses Vercel Git integration (rocket's only deploy path)." >&2
   echo "  Why: an assumed-firing manual/hook deploy froze energy's prod for 8 days (Mar 24 2026); hook+Git-integration duplicate-cancel on Hobby's 1 build slot." >&2
   echo "  Do instead: push to main — Vercel auto-deploys via Git integration. Never run 'vercel --prod' yourself: if Git integration is confirmed broken, ask a person to run it." >&2
