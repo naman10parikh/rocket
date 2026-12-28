@@ -44,7 +44,43 @@ fi
 # pipeline that is rocket's source of truth → BLOCK. (P12: a manual/hook deploy
 # alongside Git integration duplicate-triggers and cancels on Hobby's 1 build slot.)
 # The name may carry a version: `npx vercel@latest --prod` is the same deploy.
-if printf '%s' "$cmd" | grep -Eq 'vercel(@[^[:space:]|;&]+)?([[:space:]]+[^|;&]*)?[[:space:]]--prod\b'; then
+# The pattern below reads the text only. The words are read too, as the shell splits them, because the same deploy can
+# also be written as `vc --prod`, `--target production`, a quoted "--prod", or with an & inside an earlier value.
+prod_deploy="$(printf '%s' "$payload" | python3 -c '
+import json, re, shlex, sys
+
+def deploys(text):
+    text = text.replace("\\\n", " ").replace("\n", " ; ")
+    inner = re.findall(r"\$\(([^()]*)\)|\x60([^\x60]*)\x60", text)  # $(...) and backticks hold a command of their own
+    if any(deploys(body) for pair in inner for body in pair if body):
+        return True
+    text = re.sub(r"\$\([^()]*\)|\x60[^\x60]*\x60", "x", text)
+    try:
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        words = list(lexer)
+    except ValueError:  # an open quote: read the plain words
+        words = re.sub(r"([;|&()]+)", r" \1 ", text.replace(chr(34), " ").replace(chr(39), " ")).split()
+    vercel = False
+    for before, word, after in zip([""] + words, words, words[1:] + [""]):
+        if set(word) <= set(";|&()"):
+            vercel = False
+        elif re.fullmatch(r"(.*/)?(vercel|vc)(@.*)?", word):
+            vercel = True
+        elif vercel and (re.match(r"--prod\b", word) or word == "--target=production" or (word, after) == ("--target", "production")):
+            return True
+        elif re.fullmatch(r"-[a-z]*c|eval", before) and " " in word and deploys(word):  # bash -c "..."
+            return True
+    return False
+
+try:
+    found = deploys(json.load(sys.stdin)["tool_input"]["command"])
+except Exception:
+    found = False
+print("yes" if found else "no")
+' 2>/dev/null || true)"
+if [ "$prod_deploy" = "yes" ] || printf '%s' "$cmd" | grep -Eq 'vercel(@[^[:space:]|;&]+)?([[:space:]]+[^|;&]*)?[[:space:]]--prod\b'; then
   echo "rocket HOUSE LAW 3 — BLOCKED: 'vercel --prod' bypasses Vercel Git integration (rocket's only deploy path)." >&2
   echo "  Why: an assumed-firing manual/hook deploy froze energy's prod for 8 days (Mar 24 2026); hook+Git-integration duplicate-cancel on Hobby's 1 build slot." >&2
   echo "  Do instead: push to main — Vercel auto-deploys via Git integration. Never run 'vercel --prod' yourself: if Git integration is confirmed broken, ask a person to run it." >&2

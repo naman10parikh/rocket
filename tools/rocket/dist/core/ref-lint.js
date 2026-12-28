@@ -13,6 +13,9 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 // `uses:` capturing the value, tolerant of quotes and inline comments. YAML also allows quotes around the key, a space
 // before the colon, and the key inside a `{ }` map, so one line can hold several.
 const USES = /(?:^\s*(?:-\s*)?|[{,]\s*)(['"]?)uses\1\s*:\s*['"]?([^'"#\s,}\]]+)/g;
+// `uses:` with nothing after it but a comment or a block mark (`>-`): the action stands on the next line.
+const USES_OPEN = /(?:^\s*(?:-\s*)?|[{,]\s*)(['"]?)uses\1\s*:\s*(?:[|>][+-]?\s*)?(?:#.*)?$/;
+const NEXT_LINE_VALUE = /^\s*['"]?([^'"#\s,}\]]+)/;
 // GitHub-owned first-party action orgs (the trusted tier per OP-9). Matched case-insensitively on the
 // `org/` prefix of the action path.
 const FIRST_PARTY_ORGS = ["actions/", "github/"];
@@ -36,14 +39,23 @@ export function refLint(workflowText) {
     for (let i = 0; i < lines.length; i++) {
         if (/^\s*#/.test(lines[i]))
             continue; // a commented-out step does not run
-        for (const [, , raw] of lines[i].matchAll(USES)) {
+        const found = [...lines[i].matchAll(USES)].map(([, , raw]) => ({ raw, at: i })).filter(({ raw }) => !/^[|>]/.test(raw));
+        if (USES_OPEN.test(lines[i])) {
+            let next = i + 1;
+            while (next < lines.length && /^\s*(#|$)/.test(lines[next]))
+                next++;
+            const raw = NEXT_LINE_VALUE.exec(lines[next] ?? "")?.[1];
+            if (raw && !raw.endsWith(":"))
+                found.push({ raw, at: next });
+        }
+        for (const { raw, at: row } of found) {
             // local action (./path) and docker refs are not the mutable-tag class — skip.
             if (raw.startsWith("./") || raw.startsWith("docker://"))
                 continue;
             const at = raw.lastIndexOf("@");
             const action = at >= 0 ? raw.slice(0, at) : raw;
             const ref = at >= 0 ? raw.slice(at + 1) : null;
-            refs.push({ raw, action, ref, pinned: isShaPinned(ref), firstParty: isFirstParty(action), line: i + 1 });
+            refs.push({ raw, action, ref, pinned: isShaPinned(ref), firstParty: isFirstParty(action), line: row + 1 });
         }
     }
     const unpinned = refs.filter((r) => !r.pinned);

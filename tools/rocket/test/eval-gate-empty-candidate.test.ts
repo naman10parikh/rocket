@@ -35,6 +35,11 @@ test("eval-gate: scores written as text or as percentages, or an empty baseline,
       assert.match(r.summary, why);
     }
     assert.equal(runEvalGate({ baseline: good, candidate: good }).ok, true, "real scores still pass");
+    // a task that crashed leaves no score, and the mean of the rest must not hide it
+    const partial = runEvalGate({ baseline: good, candidate: save("partial.json", { t1: 1 }) });
+    assert.equal(partial.ok, false, partial.summary);
+    assert.match(partial.summary, /the candidate has no score for t2, t3/);
+    assert.equal(runEvalGate({ baseline: good, candidate: save("more.json", { t1: 1, t2: 1, t3: 1, t4: 1 }) }).ok, true, "a new task is fine");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

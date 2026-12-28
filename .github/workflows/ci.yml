@@ -90,8 +90,8 @@ jobs:
         run: |
           node tools/rocket/dist/cli.js verify --target ./fixtures/stale-sha-fixture || true
           npm run eval
-      - name: Cockpit COMPONENT tests (the read-only JSON API in isolation — red-blocking)
-        run: node --test web/test/cockpit-api.test.mjs
+      - name: Cockpit COMPONENT tests (the JSON API and the page script in isolation — red-blocking)
+        run: npm run test:cockpit
       # Download-only — NO `--with-deps` apt. The apt phase is the unkillable-by-`timeout` sudo-grandchild
       # 6h-hang (turbo Wave-T); GH ubuntu-latest already ships chromium's system libs, so apt is redundant.
       # Call the global binary directly (NOT `npx --yes`, which re-resolves+re-downloads). `timeout 200`×3

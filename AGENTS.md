@@ -11,7 +11,7 @@ Release engineering, end to end — and *only* that. rocket:
 - **Audits a workflow** (`audit`) for unpinned actions, pwn requests and path filters that can block a required check. It also runs `actionlint` and `zizmor` if they are installed. A `zizmor` problem does not change the exit code, and the JSON says only `clean`, `problems` or `not-installed`, so run `zizmor` yourself to see it. The audit has no check of its own for cache poisoning or OIDC, and it only warns that pins do not cover nested actions: check those by hand.
 - **Verifies a deploy** (`verify`) along both axes: the right artifact is live (deployed SHA == HEAD) AND the live artifact behaves. The command checks only the SHA today and fetches nothing. Pass the expected SHA as `--sha` and the live one as `--deployed-sha`; with no live SHA it answers NO-GO. Smoke a real path and the config defaults yourself: a GO from the command alone does not prove the deploy behaves. Refuses to read a checkmark.
 - **Plans rollbacks** (`rollback`) fastest-first (flag → the lane's own re-point or image-pin → git-revert). It prints the steps and runs none of them. Exit 0 means a plan was printed, not that anything was rolled back.
-- **Gates agent releases on evals** (`eval-gate`) — block on regression vs a baseline file, not an absolute floor alone. The baseline needs the shape `{"scores": {"<task>": 0 to 1}}`; the candidate may also be the flat map. A PASS can hide small breaks: with ten pass-or-fail tasks, two new failures still pass both limits. Compare the two files task by task as well.
+- **Gates agent releases on evals** (`eval-gate`) — block on regression vs a baseline file, not an absolute floor alone. The baseline needs the shape `{"scores": {"<task>": 0 to 1}}`; the candidate may also be the flat map. A candidate that lacks a task of the baseline gets no verdict and a non-zero exit. A PASS can hide small breaks: with ten pass-or-fail tasks, two new failures still pass both limits. Compare the two files task by task as well.
 - **Plans expand-contract migrations** (`migrate-plan`) so rollback stays possible (PLAN-ONLY — `acorn` owns the schema).
 - **Plans the clean-up of leaked preview environments** (`preview reap`). It prints the list-first steps. It does not list or delete anything yet.
 
@@ -66,7 +66,7 @@ Use Node 22.18 or later, and pnpm 9 as CI does. Install `actionlint` first: with
 - Build and test the CLI: `(cd tools/rocket && pnpm install --frozen-lockfile && pnpm test)`. `pnpm test` also rebuilds `tools/rocket/dist/`.
 - Golden tasks: `npm run eval`. Add the nightly ones with `npm run eval:nightly`. Both grade the built `dist/`, not `src/`, so build first.
 - After a change to `eval/gate.ts`: `npm run eval:build`.
-- Cockpit API: `npm run test:cockpit`.
+- Cockpit, its API and its page script: `npm run test:cockpit`.
 
 Gotchas:
 

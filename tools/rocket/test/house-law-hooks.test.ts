@@ -52,3 +52,39 @@ test("hooks: the guard blocks vercel --prod with a version in the name, and lets
   assert.equal(status("pnpm dlx vercel@44.1.0 deploy --prod"), 2);
   assert.equal(status("npx vercel@latest deploy"), 0);
 });
+
+test("hooks: the guard blocks a production deploy in every spelling, and leaves other commands alone", () => {
+  const status = (command: string): number | null => {
+    const input = JSON.stringify({ tool_name: "Bash", tool_input: { command } });
+    return spawnSync("bash", [join(HOOKS, "house-law-guard.sh")], { encoding: "utf8", input }).status;
+  };
+  const blocked = [
+    "vc --prod",
+    "npx vc@latest deploy --prod",
+    "vercel --target production",
+    "vercel deploy --target=production --yes",
+    'vercel "--prod"',
+    "vercel deploy '--target' 'production'",
+    'vercel deploy --env URL="https://a.example/?b=1&c=2" --prod',
+    "vercel deploy 2>&1 --prod",
+    "vercel deploy --meta sha=$(git log | head -1) --prod",
+    "vercel deploy \\\n  --target production",
+    "cd web && ./node_modules/.bin/vc --prod",
+    "url=$(vc --prod)",
+    "url=`vc --prod`",
+    'bash -c "vc --prod"',
+    'bash -c "vercel --prod"',
+    "it's broken; vc --prod",
+  ];
+  for (const command of blocked) assert.equal(status(command), 2, `must block: ${command}`);
+  const allowed = [
+    "vc deploy",
+    "vercel deploy --target staging",
+    "vercel deploy --target preview && echo production",
+    "vercel deploy; ./release --prod",
+    "vc ls & ./release --target production",
+    "npm install --production vercel",
+    "git commit -m 'docs: say why vc is not used'",
+  ];
+  for (const command of allowed) assert.equal(status(command), 0, `must pass: ${command}`);
+});

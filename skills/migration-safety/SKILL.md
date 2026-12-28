@@ -23,7 +23,7 @@ Invoke when the request involves a schema change: "migration", "drop column", "r
 
 ## Steps
 
-1. **Classify the diff.** Purely additive (add column/table/index, widen a type) → reversible within one deploy → 1 phase. Any destructive verb (drop, rename, narrowing alter, NOT-NULL-without-default) → the mandatory 3-phase plan. An unclassifiable line fails-safe to **destructive**.
+1. **Classify the diff.** Purely additive (add column/table/index, widen a type) → reversible within one deploy → 1 phase. Any destructive verb (drop, rename, narrowing alter, NOT-NULL-without-default, TRUNCATE, DELETE) → the mandatory 3-phase plan. An unclassifiable line fails-safe to **destructive**.
 2. **The REFUSAL gate.** If the change is destructive AND dependent code ships in the SAME deploy → **REFUSE**. That deploy is un-rollback-able. The fix is to split it: expand now, contract in a separate deploy ≥24–72h later.
 3. **Emit the phased plan** with the explicit gap: phase 3 (contract) is a distinct deploy with a stated stability gate, never collapsed into phase 1.
 
