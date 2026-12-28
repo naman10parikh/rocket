@@ -20,7 +20,6 @@
  *
  * No live keys here — secrets are read by the underlying cores from the gitignored `.env` (env refs only).
  */
-import { createInterface } from "node:readline";
 import { resolve, sep } from "node:path";
 import { errorResult } from "./output.js";
 import { logDecision } from "./log-decision.js";
@@ -313,8 +312,7 @@ function handle(req) {
 }
 /** The stdio loop: read newline-delimited JSON-RPC from stdin, write responses to stdout. */
 function main() {
-    const rl = createInterface({ input: process.stdin, terminal: false });
-    rl.on("line", (line) => {
+    const onLine = (line) => {
         const trimmed = line.trim();
         if (trimmed.length === 0)
             return;
@@ -335,8 +333,19 @@ function main() {
         const res = handle(req);
         if (res !== null)
             process.stdout.write(JSON.stringify(res) + "\n");
+    };
+    // Not node:readline: it also ends a line at U+2028 and U+2029, which JSON allows inside a text.
+    let rest = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+        const lines = (rest + chunk).split("\n");
+        rest = lines.pop() ?? "";
+        lines.forEach(onLine);
     });
     // When stdin closes, exit cleanly (the host disconnected).
-    rl.on("close", () => process.exit(0));
+    process.stdin.on("end", () => {
+        onLine(rest);
+        process.exit(0);
+    });
 }
 main();
