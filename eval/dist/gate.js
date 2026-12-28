@@ -73,7 +73,8 @@ function checkScores(name, scores) {
 }
 /**
  * The gate: PASS iff the candidate clears the absolute floor AND shows no significant regression vs baseline.
- * Throws when a file holds no scores, or a value that is not a score: that is no verdict, never a PASS.
+ * Throws when a file holds no scores, a value that is not a score, or a candidate that lacks a task of the baseline:
+ * that is no verdict, never a PASS.
  * @param baselineScores the committed rolling baseline (per-task scores).
  * @param candidateScores the new run's per-task scores.
  * @param floor the absolute floor (default 0.8) — a mean below this is a catastrophic drop, FAIL.
@@ -81,6 +82,10 @@ function checkScores(name, scores) {
 export function gate(baselineScores, candidateScores, floor = 0.8) {
     checkScores("baseline", baselineScores);
     checkScores("candidate", candidateScores);
+    // A task that crashed leaves no score at all, and the mean of the others would hide it.
+    const missing = Object.keys(baselineScores).filter((id) => !Object.hasOwn(candidateScores, id));
+    if (missing.length > 0)
+        throw new Error(`the candidate has no score for ${missing.join(", ")}.`);
     const baseVals = Object.values(baselineScores);
     const candVals = Object.values(candidateScores);
     const candidateMean = mean(candVals);

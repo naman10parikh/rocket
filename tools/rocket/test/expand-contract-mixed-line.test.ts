@@ -32,3 +32,21 @@ test("expand-contract: a new column named type, or a second addition after a sem
   assert.equal(classifyMigration("ALTER TABLE events ADD COLUMN type text;").refusal, null);
   assert.equal(classifyMigration("ALTER TABLE posts ADD COLUMN body text; ALTER PUBLICATION live ADD TABLE posts;").refusal, null);
 });
+
+test("expand-contract: a statement that deletes rows is refused, alone or beside an addition", () => {
+  const diffs = [
+    "TRUNCATE users;",
+    "ALTER TABLE users ADD COLUMN mail text;\nTRUNCATE TABLE sessions;",
+    "CREATE TABLE people (id int); truncate only people cascade;",
+    "ALTER TABLE users ADD COLUMN mail text;\nDELETE FROM users WHERE mail IS NULL;",
+    "ALTER TABLE users ADD COLUMN mail text;\nDELETE\n  FROM users;",
+    "ALTER TABLE users ADD COLUMN mail text;\nWITH old AS (DELETE FROM users RETURNING *) INSERT INTO past SELECT * FROM old;",
+    "+TRUNCATE TABLE users;",
+  ];
+  for (const diff of diffs) assert.ok(classifyMigration(diff).refusal, `must refuse: ${diff}`);
+});
+
+test("expand-contract: ON DELETE CASCADE, or a column named truncate, is still an addition", () => {
+  assert.equal(classifyMigration("ALTER TABLE posts ADD COLUMN owner int REFERENCES users (id) ON DELETE CASCADE;").refusal, null);
+  assert.equal(classifyMigration("ALTER TABLE posts ADD COLUMN truncate boolean, ADD COLUMN delete_after date;").refusal, null);
+});

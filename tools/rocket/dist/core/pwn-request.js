@@ -25,7 +25,9 @@ const DANGEROUS_TRIGGERS = [
 const HEAD_CHECKOUT = 
 // workflow_run and comment events name the head differently. Those forms count only after `ref:`, because
 // `if: github.event.workflow_run.head_branch == 'main'` is a guard, not a checkout.
-/github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|head\.repo\.full_name|\bref:.*(github\.event\.workflow_run\.head_(sha|branch)|refs\/pull\/)|\bgh\s+pr\s+checkout\b/i;
+/github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|head\.repo\.full_name|\bref['"]?\s*:.*(github\.event\.workflow_run\.head_(sha|branch|commit\.id)|github\.event\.pull_request\.merge_commit_sha|refs\/pull\/)|\bgh\s+pr\s+checkout\b|\bpull\/(\d+|\$\w+|\$\{[^}]*\}\}?)\/(head|merge)\b/i;
+// `ref:` with nothing after it but a comment or a block mark (`>-`): its value stands on the next line.
+const REF_OPEN = /\bref['"]?\s*:\s*(?:[|>][+-]?\s*)?(?:#.*)?$/;
 /** Find a trigger occurrence as a YAML key (`pull_request_target:` or `- pull_request_target`). */
 function triggerLineFor(lines, trigger) {
     // YAML also allows the name in quotes, before a `#` comment, or inside a `{ }` map. The quoted form must sit
@@ -53,8 +55,9 @@ export function detectPwnRequest(workflowText) {
     let headRef = null;
     let headRefLine = null;
     for (let i = 0; i < lines.length; i++) {
-        if (HEAD_CHECKOUT.test(lines[i])) {
-            headRef = lines[i].trim();
+        const line = REF_OPEN.test(lines[i]) ? `${lines[i]} ${(lines[i + 1] ?? "").trim()}` : lines[i];
+        if (HEAD_CHECKOUT.test(line)) {
+            headRef = line.trim();
             headRefLine = i + 1;
             break;
         }

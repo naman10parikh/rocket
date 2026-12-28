@@ -1,5 +1,5 @@
 /**
- * Three rules that must hold for any input, each tried on 2,000 generated ones. The generator is seeded, so a run
+ * Rules that must hold for any input, each tried on 2,000 generated ones. The generator is seeded, so a run
  * repeats, and a rule that breaks prints its input. Imports the built dist, like core.test.ts.
  */
 import { test } from "node:test";
@@ -8,6 +8,7 @@ import { inspect } from "node:util";
 
 import { gate } from "../../../eval/dist/gate.js";
 import { classifyMigration } from "../dist/core/expand-contract.js";
+import { detectPwnRequest } from "../dist/core/pwn-request.js";
 import { refLint } from "../dist/core/ref-lint.js";
 
 const RUNS = 2000;
@@ -48,9 +49,10 @@ test("eval-gate: only scores from 0 to 1, in both files, whose mean reaches the 
     const [baseline, candidate, floor] = [scoreMap(), scoreMap(), pick([0, 0.5, 0.8, 1])];
     const input = (): string => inspect({ baseline, candidate, floor });
     const [was, now] = [Object.values(baseline), Object.values(candidate)];
-    const gradable = was.length > 0 && now.length > 0 && [...was, ...now].every(isScore);
+    const complete = Object.keys(baseline).every((id) => id in candidate);
+    const gradable = was.length > 0 && now.length > 0 && complete && [...was, ...now].every(isScore);
     if (passes(baseline, candidate, floor) && !(gradable && mean(now) >= floor)) assert.fail(`must not pass: ${input()}`);
-    if (gradable && passes(baseline, baseline, floor) !== mean(was) >= floor) assert.fail(`an unchanged run: ${input()}`);
+    if (was.length > 0 && was.every(isScore) && passes(baseline, baseline, floor) !== mean(was) >= floor) assert.fail(`an unchanged run: ${input()}`);
   }
 });
 
@@ -92,8 +94,8 @@ test("migrate-plan: a destructive change is refused wherever it stands and howev
 // ── audit ──
 const hex = (n: number): string => Array.from({ length: n }, () => pick([..."0123456789abcdef"])).join("");
 const action = (): string => `${pick(["actions/checkout", "tj-actions/x", "Org/re.po_1/.github/workflows/a.yml"])}@${pick(["v4", "main", "release/1.x", "тег", "v1💥", "v".repeat(300), hex(7), hex(39), hex(41), hex(40), hex(40), hex(40)])}`;
-const STEPS = ["- uses: @", "-   uses:   '@'   # v4", '- name: a\n  uses: "@"', '- "uses": @', "- 'uses' : @", "- uses : @", "- { uses: @ }", "- {name: a, uses: '@', with: {b: c}}", "- [{uses: @}, {\"uses\": \"@\"}]"];
-const NOISE = ["", "# - uses: old/x@v1", "# [{uses: old/x@v1}]", "- uses: ./local", "- uses: docker://alpine:3", "- run: echo uses", "- name: it uses nothing"];
+const STEPS = ["- uses: @", "-   uses:   '@'   # v4", '- name: a\n  uses: "@"', '- "uses": @', "- 'uses' : @", "- uses : @", "- { uses: @ }", "- {name: a, uses: '@', with: {b: c}}", "- [{uses: @}, {\"uses\": \"@\"}]", "- uses:\n    @", "- name: a\n  uses: >-\n    '@'", "- uses: # the setup step\n\n    @", "- { uses:\n    @ }"];
+const NOISE = ["", "# - uses: old/x@v1", "# - uses:\n#     old/x@v1", "# [{uses: old/x@v1}]", "- uses: ./local", "- uses: docker://alpine:3", "- run: echo uses", "- name: it uses nothing"];
 
 test("audit: every action is found and is pinned only by a full commit SHA, however YAML spells the step", () => {
   for (let run = 0; run < RUNS; run++) {
@@ -107,5 +109,50 @@ test("audit: every action is found and is pinned only by a full commit SHA, howe
     const text = lines.join(pick(["\n", "\r\n"]));
     const r = refLint(text);
     assert.deepEqual(r.refs.map(({ raw, pinned, line }) => ({ raw, pinned, line })), expected, JSON.stringify(text));
+  }
+});
+
+// ── migrate-plan on a Prisma diff ──
+const SCALARS = ["String", "Int", "BigInt", "Float", "Decimal", "Boolean", "DateTime", "Json", "Bytes"];
+const FILLED = ['@default("a")', "@default(now())", "@db.VarChar(20) @default(\"a\")", '@map("n") @default(0)'];
+
+test("migrate-plan: a new Prisma field that existing rows cannot fill is refused; an optional, list or default field is not", () => {
+  for (let run = 0; run < RUNS; run++) {
+    const field = (type: string, rest: string): string => `+${pick(["  ", " ", "\t"])}${pick(["name", "type", "String", "default", "x".repeat(300)])}${pick([" ", "   ", "\t"])}${type}${rest}`;
+    const fine = (): string => pick([field(pick(SCALARS), pick(["?", "[]", "? @unique"])), field(pick(SCALARS), ` ${pick(FILLED)}`), field("Post", "[]")]);
+    const required = run % 2 === 0;
+    const last = required ? field(pick(SCALARS), pick(["", " @unique", ' @map("n")', " @db.Text", " @updatedAt", " // has no default", " // @default(1) later"])) : fine();
+    const diff = [...upTo(3, fine), last, ...upTo(3, fine)].join(pick(["\n", "\r\n"]));
+    assert.equal(classifyMigration(diff).refusal !== null, required, JSON.stringify(diff));
+  }
+});
+
+// ── pwn-request ──
+const TRIGGERS = ["pull_request_target", "workflow_run", "issue_comment", "discussion_comment"];
+const ON = ["on: @", "on:\n  @:", "on: [push, @]", "on:\n  - push\n  - '@'", 'on: {"@": {types: [created]}}', "'on':\n  @: # note\n    types: [created]", "on:\n  push:\n  @: {}"];
+const NUMBER = ["github.event.number", "github.event.issue.number", "github.event.pull_request.number"];
+/** Steps that fetch the code of a pull request, as the GitHub docs and common workflows write them. */
+const takesHead = (): string => {
+  const n = `\${{ ${pick(NUMBER)} }}`;
+  const expression = pick(["pull_request.head.sha", "pull_request.head.ref", "pull_request.merge_commit_sha", "workflow_run.head_sha", "workflow_run.head_branch", "workflow_run.head_commit.id"]);
+  const ref = pick([`\${{ github.event.${expression} }}`, `\${{github.event.${expression}}}`, `\${{ github.event.${expression} || github.sha }}`, "\${{ github.head_ref }}", `refs/pull/${n}/${pick(["head", "merge"])}`]);
+  return pick([
+    `uses: actions/checkout@v5\n        with:\n          ref: ${pick([ref, `"${ref}"`, `>-\n            ${ref}`, `\n            ${ref}`])}`,
+    `uses: actions/checkout@v5\n        with: { ref: "${ref}" }`,
+    "uses: actions/checkout@v5\n        with:\n          repository: ${{ github.event.pull_request.head.repo.full_name }}",
+    `run: gh pr checkout ${n}`,
+    `run: git fetch origin ${pick(["", "+refs/"])}pull/${n}/${pick(["head", "merge"])}${pick(["", ":pr"])} && git checkout FETCH_HEAD`,
+  ]);
+};
+const HARMLESS = ["uses: actions/checkout@v5", "run: echo ok", "if: github.event.workflow_run.head_branch == 'main'\n        run: echo ok", "run: echo https://github.com/o/r/pull/7"];
+
+test("audit: a trigger that holds the secrets is always reported, and it is P0 exactly when a step takes the code of the pull request", () => {
+  for (let run = 0; run < RUNS; run++) {
+    const trigger = pick(TRIGGERS);
+    const steps = upTo(3, () => pick(HARMLESS));
+    const dangerous = run % 2 === 0;
+    if (dangerous) steps.splice(int(steps.length + 1), 0, takesHead());
+    const text = [pick(ON).replace("@", trigger), "jobs:", "  b:", "    steps:", ...steps.map((s) => `      - ${s}`)].join("\n").replaceAll("\n", pick(["\n", "\r\n"]));
+    assert.deepEqual(detectPwnRequest(text).map((f) => [f.trigger, f.severity]), [[trigger, dangerous ? "P0" : "P1"]], text);
   }
 });

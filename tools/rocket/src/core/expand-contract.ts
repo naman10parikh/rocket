@@ -26,6 +26,7 @@ export type ChangeKind =
   | "rename-column"
   | "rename-table"
   | "alter-type"
+  | "delete-rows"
   | "unknown";
 
 /** A single classified change in the diff. */
@@ -70,10 +71,14 @@ const RULES: ReadonlyArray<readonly [RegExp, ChangeKind, boolean, boolean]> = [
   [/\brename\s+(column\b)|\brename\s+\w+\s+to\b/i, "rename-column", false, true],
   // `ALTER b TYPE`, not any ALTER with the word on its line: `ADD COLUMN type text` is an addition.
   [/\balter\s+(column\b|type\b|(?!table\b)\S+\s+(set\s+data\s+)?type\b)|\b::\s*\w+/i, "alter-type", false, true],
+  // TRUNCATE or DELETE as a statement (not `ON DELETE CASCADE`): the old code comes back, the rows do not.
+  [/(?:^|;\s*)\+?(?:truncate|delete(?!\s+(?:cascade|restrict|set|no)\b))\b|\bdelete\s+from\b/i, "delete-rows", false, true],
   // any other DROP or RENAME, a column's ALTER, or MySQL's MODIFY/CHANGE: an ADD or CREATE beside it must not hide it.
   [/\bdrop\s+\S|\brename\s+\S|\balter\b[^;]*\balter\s+(?!table\b)\S|\balter\s+table\s+(?:if\s+exists\s+)?(?:`[^`]+`\s+|\S+\s+|.*,\s*)(?:modify|change)\s/i, "unknown", false, true],
   // NOT NULL with nothing to fill it: fails on a table with rows, and old code's inserts break. Read per column clause.
   [/\badd\s+(?:\([^)]*\)|(?!\b(?:default|generated|identity|auto_increment|(?:big|small)?serial)\b)[^,;(])*?\bnot\s+null\b(?!(?:\([^)]*\)|[^,;(])*\b(?:default|generated|identity|auto_increment)\b)/i, "add-required-column", false, true],
+  // the same in a Prisma diff: a field with no `?`, no `[]` and no @default (one in a comment does not count).
+  [/^\+\s+\w+\s+(?:String|Int|BigInt|Float|Decimal|Boolean|DateTime|Json|Bytes)\b(?![?[])(?!(?:(?!\/\/).)*@default\b)/, "add-required-column", false, true],
   [/\bcreate\s+table\b|\+\s*model\s+\w+/i, "add-table", true, false],
   [/\bcreate\s+(unique\s+)?index\b/i, "add-index", true, false],
   [/\badd\s+column\b|\badd\s+\w+\s+\w+|\+\s+\w+\s+\w+/i, "add-column", true, false],
