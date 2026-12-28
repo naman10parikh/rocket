@@ -149,6 +149,12 @@ test("a line separator inside a text, as it is, does not cut the request in two"
   assert.equal(res.get(9)?.result?.isError, true, "one answer, under its own id");
 });
 
+test("a long answer arrives whole when the input closes right after the request", () => {
+  const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "y".repeat(200_000) });
+  const r = spawnSync(process.execPath, [SERVER], { encoding: "utf8", input, cwd: REPO_ROOT });
+  assert.equal(JSON.parse(r.stdout).id, 1);
+});
+
 test("an unknown tool name degrades to isError, not a crash", async () => {
   const res = await rpc([
     { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "rocket_nonexistent", arguments: {} } },

@@ -381,7 +381,8 @@ function main(): void {
   // When stdin closes, exit cleanly (the host disconnected).
   process.stdin.on("end", () => {
     onLine(rest);
-    process.exit(0);
+    // Leave only once the last answer is sent: process.exit alone cuts one above 64 KB short.
+    process.stdout.write("", () => process.exit(0));
   });
 }
 
