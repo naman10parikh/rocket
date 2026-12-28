@@ -143,6 +143,12 @@ test("an unknown method degrades to JSON-RPC -32601, not a crash", async () => {
   assert.equal(err!.error!.code, -32601, "method-not-found code");
 });
 
+test("a line separator inside a text, as it is, does not cut the request in two", async () => {
+  const name = ["one", "two"].join(String.fromCharCode(0x2028, 0x2029));
+  const res = await rpc([{ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: {} } }]);
+  assert.equal(res.get(9)?.result?.isError, true, "one answer, under its own id");
+});
+
 test("an unknown tool name degrades to isError, not a crash", async () => {
   const res = await rpc([
     { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "rocket_nonexistent", arguments: {} } },
