@@ -232,14 +232,29 @@ function serveStatic(res, urlPath) {
   sendText(res, 200, readFileSync(file), MIME[extname(file)] || "application/octet-stream");
 }
 
+// ── who may ask ───────────────────────────────────────────────────────────
+// The loopback bind keeps other computers out, but not the websites open in the same browser. A page on another domain
+// can point its DNS at 127.0.0.1 (its requests still carry that domain as Host) or send a request here (the browser
+// adds Origin and Sec-Fetch-Site). So the Host must name this machine, and only the cockpit's own page may use the API.
+// curl and scripts send neither header and still work.
+const OWN_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+
+// why a request is refused, or null; a plain GET of the page itself may come from a link anywhere
+function refusal(req, path) {
+  const { host = "", origin, "sec-fetch-site": site = "none" } = req.headers;
+  if (!OWN_HOST.test(host)) return "forbidden host";
+  if ((req.method === "GET" || req.method === "HEAD") && !path.startsWith("/api/")) return null;
+  const own = (origin === undefined || origin === `http://${host}`) && (site === "same-origin" || site === "none");
+  return own ? null : "forbidden origin";
+}
+
 // ── router ────────────────────────────────────────────────────────────────
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`); // throws on a path like "//", so it stays inside the try
     const path = url.pathname;
-    // a page on another domain can point its DNS at 127.0.0.1; its requests still carry that domain as Host
-    const host = (req.headers.host || "").replace(/:\d+$/, "").toLowerCase();
-    if (host !== "localhost" && host !== "127.0.0.1") return sendText(res, 403, "forbidden host");
+    const refused = refusal(req, path);
+    if (refused) return sendText(res, 403, refused);
     if (path === "/api/brain") return sendJson(res, 200, { files: listBrain() });
     if (path.startsWith("/api/brain/")) {
       const slug = decodeURIComponent(path.slice("/api/brain/".length));

@@ -15,6 +15,8 @@
  *       * unknown brain slug   → 404 (never 500, never a fabricated page).
  *       * /api/ask with no q   → 400 (explicit bad-request, not an empty 200).
  *       * path-traversal asset → 404 (the path-confinement allow-list holds; web/api.js must not leak files).
+ *       * another host name or another website → 403 (only the cockpit's own page and local programs may ask).
+ *   - THE NOTE READER (web/app.js) → text in a note is shown, never run, on thousands of generated notes.
  *
  * Zero-dep (node:test + node:http). Reads the repo's REAL on-disk data (brain/, logs/runs.jsonl, eval/),
  * so a regression in the server's parsing/serving shows up here.
@@ -22,8 +24,11 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { Agent, request } from "node:http";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import vm from "node:vm";
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // <repo>/web/test
 const API = join(HERE, "..", "api.js"); // <repo>/web/api.js
@@ -231,18 +236,37 @@ test("component(failure): /api/ask with no q → 400 (explicit bad request, not 
   assert.match(body.error, /missing/i);
 });
 
-test("component(failure): a request for another host name is refused", async () => {
-  const { get } = await import("node:http"); // fetch cannot set Host
-  const status = (host) =>
+test("component(failure): another host name or another site gets 403, all else is served", { timeout: 60_000 }, async () => {
+  const agent = new Agent({ keepAlive: true });
+  const send = (method, path, headers) =>
     new Promise((resolve, reject) => {
-      get({ host: "127.0.0.1", port: PORT, path: "/api/runs", headers: { Host: host } }, (res) => {
-        res.resume();
-        resolve(res.statusCode);
-      }).on("error", reject);
+      // fetch cannot set Host
+      const req = request({ host: "127.0.0.1", port: PORT, method, path, headers, agent }, (res) => {
+        res.resume().on("end", () => resolve(res));
+      });
+      req.on("error", reject).end();
     });
-  assert.equal(await status(`rebind.example.test:${PORT}`), 403, "a foreign host name must not read the audit trail");
-  assert.equal(await status(`localhost:${PORT}`), 200, "localhost still works");
-  assert.equal(await status(`127.0.0.1:${PORT}`), 200, "the printed address still works");
+  const own = [`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`, "localhost"];
+  const foreign = ["evil.example", `evil.example:${PORT}`, `localhost.evil.example:${PORT}`, "127.0.0.1.evil.example"];
+  const asks = ["GET /", "HEAD /", "POST /", "GET /api/brain", "DELETE /api/brain", "POST /api/ask"];
+  // every mix of name, Origin, Sec-Fetch-Site, method and path
+  for (const Host of [...own, ...foreign]) {
+    const ownOrigin = `http://${Host}`;
+    for (const origin of [undefined, ownOrigin, `https://${Host}`, "http://localhost:1", "https://evil.example", "null"]) {
+      for (const site of [undefined, "none", "same-origin", "same-site", "cross-site"]) {
+        const headers = { Host, ...(origin && { Origin: origin }), ...(site && { "Sec-Fetch-Site": site }) };
+        const ownPage = [undefined, ownOrigin].includes(origin) && [undefined, "none", "same-origin"].includes(site);
+        for (const ask of asks) {
+          const opensPage = ask === "GET /" || ask === "HEAD /"; // the page itself may be opened from a link anywhere
+          const res = await send(...ask.split(" "), headers);
+          const asked = `${ask} ${JSON.stringify(headers)} got ${res.statusCode}`;
+          assert.equal(res.statusCode !== 403, own.includes(Host) && (ownPage || opensPage), asked);
+          assert.equal(res.headers["access-control-allow-origin"], undefined, asked);
+        }
+      }
+    }
+  }
+  agent.destroy();
 });
 
 test("component(failure): path-traversal asset request → 404 (path-confinement allow-list holds)", async () => {
@@ -251,5 +275,58 @@ test("component(failure): path-traversal asset request → 404 (path-confinement
   for (const evil of ["/secret.txt", "/package.json", "/..%2f..%2fpackage.json", "/web/api.js/../api.js"]) {
     const res = await fetch(BASE + evil);
     assert.equal(res.status, 404, `disallowed asset ${evil} must 404 (no file leak)`);
+  }
+});
+
+// ── THE NOTE READER — the one place where web/app.js writes HTML (every other view builds text nodes) ──
+// app.js is a browser script with no exports: load it without its last line, mount(), which needs a page
+const page = vm.createContext({});
+vm.runInContext(readFileSync(join(HERE, "..", "app.js"), "utf8").replace(/\nmount\(\);\s*$/, "\n"), page);
+
+// generated notes; the generator is seeded, so a failure repeats, and the message shows the note
+let state = 20261228;
+const int = (n) => Math.floor(((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32) * n);
+const pick = (list) => list[int(list.length)];
+// every mark the reader knows, every quote, and three ways to run code, one of them without a quote or a bracket
+const CODE = ["javascript:go", "x onclick=go ", "<img src=x onerror=go>"];
+const PIECES = [..."[]()*`#<>\"'&/-| a\n", "&quot;", "https://x.test/", "R&D", "---\n", "1. ", ...CODE];
+const WRAPS = [
+  (a, b) => `[${a}](${b})`,
+  (a, b) => `[${a}](https:${b})`,
+  (a, b) => `[[${a}|${b}]]`,
+  (a) => `[[${a}]]`,
+  (a) => `**${a}**`,
+  (a) => "`" + a + "`",
+  (a, b) => `\n| ${a} | ${b} |\n|---|---|\n| ${b} | ${a} |\n`,
+];
+const piece = (deep) => (deep && int(2) ? pick(WRAPS)(text(deep - 1), text(deep - 1)) : pick(PIECES));
+const text = (deep = 3) => Array.from({ length: 1 + int(4) }, () => piece(deep)).join("");
+
+test("reader: a note gives only the reader's own tags, with links to web addresses and to notes", () => {
+  const OWN = new RegExp(
+    [
+      "</?(?:h[1-4]|p|ul|ol|li|pre|code|strong|blockquote|table|thead|tbody|tr|th|td)>|</a>|<hr>|<ol start=\"\\d+\">",
+      '<a class="wikilink" href="#/brain/[^"]*">|<a class="wikilink dangling" title="not in brain/">',
+      '<a href="https?:[^"]*" target="_blank" rel="noopener">',
+    ].join("|"),
+    "g"
+  );
+  const links = [{ target: "a", exists: true }, { target: "R&D", exists: true }];
+  for (let i = 0; i < 5000; i++) {
+    const note = text();
+    assert.doesNotMatch(page.renderMarkdown(note, links).replace(OWN, ""), /[<>"']/, JSON.stringify(note));
+  }
+  const html = page.renderMarkdown("[[R&D|it's]] [a](https://x.test/?b=1&c=2)", links);
+  const web = '<a href="https://x.test/?b=1&amp;c=2" target="_blank" rel="noopener">a</a>';
+  assert.equal(html, `<p><a class="wikilink" href="#/brain/R%26D">it&#39;s</a> ${web}</p>`);
+});
+
+test("reader: escaped text reads back as it was written", () => {
+  const MARKS = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+  const esc = vm.runInContext("esc", page);
+  for (let i = 0; i < 1000; i++) {
+    const t = text();
+    assert.doesNotMatch(esc(t), /[<>"']/, JSON.stringify(t));
+    assert.equal(esc(t).replace(/&(?:amp|lt|gt|quot|#39);/g, (mark) => MARKS[mark]), t);
   }
 });

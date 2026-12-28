@@ -17,7 +17,7 @@ const h = (tag, attrs = {}, ...kids) => {
   return el;
 };
 const esc = (s) =>
-  String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // bumped on every route change and every new question; an answer from an older number is dropped.
 let drawSeq = 0;
@@ -39,7 +39,6 @@ async function getJSON(url) {
 // Handles: #/##/### headings, **bold**, `code`, ``` fences, > quotes, -/* and 1. lists,
 // pipe tables, hr, [[wikilinks]] (resolved against the artifact's link set), paragraphs.
 function renderMarkdown(md, links = []) {
-  const linkExists = new Map(links.map((l) => [l.target, l.exists]));
   const lines = md.split("\n");
   let out = "";
   let i = 0;
@@ -49,13 +48,14 @@ function renderMarkdown(md, links = []) {
     let t = esc(text).replace(/`([^`]+)`/g, (_, code) => `\u0000${spans.push(code) - 1}\u0000`);
     // wikilinks next (before the other rules) — [[Target|alias]] / [[Target]]
     t = t.replace(/\[\[([^\]]+)\]\]/g, (_, raw) => {
-      const [target, alias] = raw.split("|").map((s) => s.trim());
+      const [target, alias] = raw.split("|").map((s) => s.trim()); // the line is escaped already: once is enough
       const label = alias || target;
-      const exists = linkExists.get(target);
-      if (exists) return `<a class="wikilink" href="#/brain/${encodeURIComponent(target)}">${esc(label)}</a>`;
-      return `<a class="wikilink dangling" title="not in brain/">${esc(label)}</a>`;
+      const link = links.find((l) => esc(l.target) === target);
+      if (link?.exists) return `<a class="wikilink" href="#/brain/${encodeURIComponent(link.target)}">${label}</a>`;
+      return `<a class="wikilink dangling" title="not in brain/">${label}</a>`;
     });
-    t = t.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    // a quote or a < in the address would come from a wikilink's own tag, never from the escaped text
+    t = t.replace(/\[([^\]]+)\]\((https?:[^)"<>]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     return t.replace(/\u0000(\d+)\u0000/g, (_, n) => `<code>${spans[n]}</code>`);
   };
