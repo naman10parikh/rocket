@@ -42,8 +42,9 @@ export interface RefLintResult {
 }
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
-// `uses:` capturing the value, tolerant of quotes and inline comments.
-const USES_LINE = /^\s*-?\s*uses:\s*['"]?([^'"#\s]+)['"]?/;
+// `uses:` capturing the value, tolerant of quotes and inline comments. YAML also allows quotes around the key, a space
+// before the colon, and the key inside a `{ }` map, so one line can hold several.
+const USES = /(?:^\s*(?:-\s*)?|[{,]\s*)(['"]?)uses\1\s*:\s*['"]?([^'"#\s,}\]]+)/g;
 // GitHub-owned first-party action orgs (the trusted tier per OP-9). Matched case-insensitively on the
 // `org/` prefix of the action path.
 const FIRST_PARTY_ORGS = ["actions/", "github/"];
@@ -69,16 +70,16 @@ export function refLint(workflowText: string): RefLintResult {
   const lines = workflowText.split(/\r?\n/);
 
   for (let i = 0; i < lines.length; i++) {
-    const m = USES_LINE.exec(lines[i]);
-    if (!m) continue;
-    const raw = m[1];
-    // local action (./path) and docker refs are not the mutable-tag class — skip.
-    if (raw.startsWith("./") || raw.startsWith("docker://")) continue;
+    if (/^\s*#/.test(lines[i])) continue; // a commented-out step does not run
+    for (const [, , raw] of lines[i].matchAll(USES)) {
+      // local action (./path) and docker refs are not the mutable-tag class — skip.
+      if (raw.startsWith("./") || raw.startsWith("docker://")) continue;
 
-    const at = raw.lastIndexOf("@");
-    const action = at >= 0 ? raw.slice(0, at) : raw;
-    const ref = at >= 0 ? raw.slice(at + 1) : null;
-    refs.push({ raw, action, ref, pinned: isShaPinned(ref), firstParty: isFirstParty(action), line: i + 1 });
+      const at = raw.lastIndexOf("@");
+      const action = at >= 0 ? raw.slice(0, at) : raw;
+      const ref = at >= 0 ? raw.slice(at + 1) : null;
+      refs.push({ raw, action, ref, pinned: isShaPinned(ref), firstParty: isFirstParty(action), line: i + 1 });
+    }
   }
 
   const unpinned = refs.filter((r) => !r.pinned);

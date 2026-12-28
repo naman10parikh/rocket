@@ -44,6 +44,13 @@ test("ref-lint: all-SHA-pinned workflow reports allPinned", () => {
   assert.equal(r.unpinned.length, 0);
 });
 
+test("ref-lint: a step in a { } map, with a quoted key or with a space before the colon is still flagged", () => {
+  for (const step of ["- { uses: evil/x@v1 }", '- "uses": evil/x@v1', "- uses : evil/x@v1"]) {
+    assert.deepEqual(refLint(step).unpinned.map((u) => u.raw), ["evil/x@v1"], step);
+  }
+  assert.equal(refLint("# - { uses: evil/x@v1 }").refs.length, 0, "a commented-out step does not run");
+});
+
 test("ref-lint: skips local (./) and docker:// refs (not the mutable-tag class)", () => {
   const wf = ["      - uses: ./.github/actions/local", "      - uses: docker://alpine:3"].join("\n");
   const r = refLint(wf);
@@ -150,6 +157,12 @@ test("paths-check: ./** empty glob is surfaced (matches nothing)", () => {
   const r = checkPathsAsRequired(wf);
   assert.equal(r.hasEmptyGlob, true);
   assert.match(r.reason, /matches NOTHING|never fires/i);
+});
+
+test("paths-check: a paths filter inside a { } map is the same hazard", () => {
+  for (const on of ["on: {push: {paths: ['src/**']}}", 'on:\n  pull_request: {"paths-ignore": [docs]}']) {
+    assert.equal(checkPathsAsRequired(`name: ci\n${on}\njobs: {}`).severity, "P1", on);
+  }
 });
 
 test("paths-check: a clean workflow (no path filter) → none", () => {
