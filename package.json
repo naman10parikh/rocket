@@ -22,7 +22,7 @@
     "eval:nightly": "node eval/run.mjs --nightly",
     "eval:all": "node eval/run.mjs --all",
     "eval:build": "node tools/rocket/node_modules/typescript/bin/tsc -p eval/tsconfig.json",
-    "test:cockpit": "node --test \"web/test/*.test.mjs\"",
+    "test:cockpit": "node --test \"web/test/*.test.mjs\" \"tools/*.test.mjs\"",
     "test:cockpit:e2e": "node web/test/cockpit-e2e.mjs"
   }
 }
