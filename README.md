@@ -99,7 +99,7 @@ npx -y -p github:naman10parikh/rocket rocket --help
 npx -y -p github:naman10parikh/rocket rocket --version
 ```
 
-From a clone (Node 22.18 or later; the CLI's build is committed in `tools/rocket/dist/`):
+From a clone (Node 22.19 or later; the CLI's build is committed in `tools/rocket/dist/`):
 
 ```bash
 cd tools/rocket && pnpm install --frozen-lockfile && pnpm build && cd ../..

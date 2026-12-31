@@ -61,7 +61,7 @@ MCP limits:
 
 ## Build, test and evaluate (for work on this repository)
 
-Use Node 22.18 or later, and pnpm 9 as CI does. Install `actionlint` first: without it, `rocket wire` stops at its validate gate and two integration tests fail. From the repository root:
+Use Node 22.19 or later, and pnpm 9 as CI does. Install `actionlint` first: without it, `rocket wire` stops at its validate gate and two integration tests fail. From the repository root:
 
 - Build and test the CLI: `(cd tools/rocket && pnpm install --frozen-lockfile && pnpm test)`. `pnpm test` also rebuilds `tools/rocket/dist/`.
 - Golden tasks: `npm run eval`. Add the nightly ones with `npm run eval:nightly`. Both grade the built `dist/`, not `src/`, so build first.

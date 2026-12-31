@@ -9,7 +9,7 @@
     "rocket-mcp": "./tools/rocket/dist/mcp-server.js"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.19.0"
   },
   "dependencies": {
     "commander": "^15.0.0",
