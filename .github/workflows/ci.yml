@@ -62,6 +62,8 @@ jobs:
       - name: Skeleton phase
         if: steps.rt.outputs.armed == 'false'
         run: echo "skeleton phase — build gate auto-arms when package.json lands (CP123 Wave B)"
+      - name: Tests of the guards in .claude/hooks
+        run: node --test .claude/hooks/check-guards.mjs
 
   cockpit:
     # Wave-T: the cockpit's two test layers, RED-BLOCKING (PLAN §9 "Component" + "E2E (Playwright)";

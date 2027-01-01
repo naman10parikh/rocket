@@ -22,7 +22,7 @@ Most verbs are reachable via **CLI AND rocket's MCP server**. Use the CLI for `d
 ### CLI (`tools/rocket/dist/cli.js`; `#!/usr/bin/env node`, `--json` on every read path)
 
 Run it without cloning: `npx -y -p github:naman10parikh/rocket rocket <command>` (the root `package.json` exposes the
-committed build as the `rocket` and `rocket-mcp` bins). Inside a clone: `node tools/rocket/dist/cli.js <command>`.
+committed build as the `rocket` and `rocket-mcp` bins). Inside a clone, after `pnpm install` in `tools/rocket`: `node tools/rocket/dist/cli.js <command>`.
 
 ```
 rocket wire    --target <repo> [--lane vercel] [--strategy bluegreen|canary] [--dry-run] [--json]
@@ -49,7 +49,7 @@ MCP limits:
 
 - `rocket_audit`: pass a path relative to the server's working directory, such as `.github/workflows`. Absolute paths and `..` are checked against the folder rocket is installed in, so an absolute path to your own project is refused.
 - `rocket_eval_gate` takes no candidate file, so it can only grade rocket's own golden tasks. For your project, use the CLI with `--candidate`.
-- `rocket_wire` replaces an existing `.github/workflows/deploy.yml` and `vercel.json` without asking. Call it with `dryRun: true` and check for those files first.
+- `rocket_wire` and `rocket wire` stop, and write nothing, when the target has its own `.github/workflows/deploy.yml` or `vercel.json`. Merge by hand: never move somebody's file away to get past this.
 
 ### Skills (in `skills/`, invokable from energy hub + sibling employees)
 
@@ -64,7 +64,7 @@ MCP limits:
 Use Node 22.19 or later, and pnpm 9 as CI does. Install `actionlint` first: without it, `rocket wire` stops at its validate gate and two integration tests fail. From the repository root:
 
 - Build and test the CLI: `(cd tools/rocket && pnpm install --frozen-lockfile && pnpm test)`. `pnpm test` also rebuilds `tools/rocket/dist/`.
-- Golden tasks: `npm run eval`. Add the nightly ones with `npm run eval:nightly`. Both grade the built `dist/`, not `src/`, so build first.
+- Golden tasks: `npm run eval`. Add the nightly ones with `npm run eval:nightly`. Eight grade the built `dist/`, so build first; six only look for phrases in the docs.
 - After a change to `eval/gate.ts`: `npm run eval:build`.
 - Cockpit, its API and its page script: `npm run test:cockpit`.
 
@@ -79,7 +79,7 @@ Done means: the CLI tests, `npm run eval` and `npm run test:cockpit` pass, the r
 ## THE 3 HOUSE LAWS (non-negotiable — `brain/OPINIONS.md`)
 
 1. **HOUSE LAW 1 — Deploy strategy:** blue-green by default; canary ONLY when telemetry exists (you can define "healthy" — error-rate/latency/token-cost per version — before the rollout starts). For AI agents the canary metric IS the eval score.
-2. **HOUSE LAW 2 — Eval-gated CI:** block on **REGRESSION**, not an absolute floor. Dual threshold = absolute floor + Welch's-t delta vs a rolling 7-day baseline. The gate is the evolving golden dataset; `noSelfGrading`.
+2. **HOUSE LAW 2 — Eval-gated CI:** block on **REGRESSION**, not an absolute floor. Dual threshold = absolute floor + Welch's-t delta vs a rolling 7-day baseline (you update the file). The gate is the evolving golden dataset; `noSelfGrading`.
 3. **HOUSE LAW 3 — Vercel: ONE push at a time** (Git integration only, "Require Verified Commits" OFF). Never fire rapid successive pushes (Hobby = 1 concurrent build → they cancel each other). No deploy-hook workflows. Never run `vercel --prod` yourself: if Git integration is confirmed broken, ask a person to run it. (rocket's PreToolUse hook blocks `vercel --prod` in every case, and only warns on a push whose command names `main` or `HEAD`. A bare `git push` gets no warning. The rest of this law is yours to keep.)
 
 ## The lane map (match the workload to the lane; never force one platform to do all four)
@@ -91,8 +91,8 @@ Done means: the CLI tests, `npm run eval` and `npm run test:cockpit` pass, the r
 rocket hands these off — do NOT ask it to:
 
 - Write application/product features, UI, or business logic → frontend=`pixel`, backend=`turbo`, mobile=`pebble`.
-- Own app-level secrets-at-rest / a secrets manager → `hush` (Wave-2). rocket *consumes* secrets (OIDC, `gh secret set`) but doesn't own their rotation lifecycle.
-- Own product-side error/crash/uptime monitoring → `canary` (Wave-2). rocket gates on eval scores + deploy liveness, not app exception streams (it DOES emit its own run observability).
+- Own app-level secrets-at-rest / a secrets manager → `hush` (Wave-2). rocket *consumes* secrets (keys from the environment or its own `.env`) but doesn't own their rotation lifecycle.
+- Own product-side error/crash/uptime monitoring → `canary` (Wave-2). rocket gates on eval scores + the deployed SHA, not app exception streams (it DOES emit its own run observability).
 - Own the database/schema → `acorn`. rocket *plans* the migration ordering (expand-contract) so deploys stay rollback-able; the schema is acorn's.
 - Configure auth or payments → `badge` / `penny`. rocket wires their deploys; it doesn't configure Clerk or Stripe.
 - Run the earning loop → `helios`. rocket ships; it doesn't monetize.
@@ -100,13 +100,13 @@ rocket hands these off — do NOT ask it to:
 
 ## Where rocket's knowledge lives
 
-`brain/` — six expertise artifacts: `EXPERTISE-MAP.md` (jobs-to-be-done), `BATTLE-TESTED-SCENARIOS.md` (15 real incidents = golden eval tasks), `KNOWN-PITFALLS.md` (version-specific gotchas), `OPINIONS.md` (the taste + 3 HOUSE LAWS), `GAPS-AND-DISPUTES.md`, `TOOL-MATRIX.md` (default vs alt tools). Search it with `bash scripts/memory-search.sh "<key words>" --brain-only`. It counts matching lines for each word, so use two or three key words with the main one first, not a full question. Then open the file it names.
+`brain/` — six expertise artifacts: `EXPERTISE-MAP.md` (jobs-to-be-done), `BATTLE-TESTED-SCENARIOS.md` (15 scenarios = golden eval tasks), `KNOWN-PITFALLS.md` (version-specific gotchas), `OPINIONS.md` (the taste + 3 HOUSE LAWS), `GAPS-AND-DISPUTES.md`, `TOOL-MATRIX.md` (default vs alt tools). Search it with `bash scripts/memory-search.sh "<key words>" --brain-only`. It counts matching lines for each word, so use two or three key words, not a full question. Then open the file it names.
 
 ## Where the harness is
 
-The harness for work on this repository is in `.claude/`. The `skills/` and `hooks/` folders in the root are what the plugin ships.
+The harness for work on this repository is in `.claude/`. The plugin ships `skills/` and `hooks/` in the root, plus two agents and both house-law hooks from `.claude/`.
 
 - `.claude/rules/core.md` loads in every chat. The other rules there load only for matching files.
 - `.claude/skills/` holds the working skills, such as `ci-failure`, `ship-verify` and `handoff`.
 - `.claude/settings.json` turns on the hooks in `.claude/hooks/`: the house-law guard, the dangerous-command block, the secrets guard and the house laws at session start.
-- Smaller models: remove the claudeMdExcludes line in .claude/settings.json to load .claude/rules/steps/.
+- Smaller models: read the files in `.claude/rules/steps/` before you start. Do not edit `.claude/settings.json` for this: it also wires the guards.

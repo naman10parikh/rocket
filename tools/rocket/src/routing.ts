@@ -284,6 +284,14 @@ export function runWireLoop(opts: WireLoopOptions): { ok: boolean; steps: StepRe
   const npmLocked = ["package-lock.json", "npm-shrinkwrap.json"].some((f) => existsSync(join(opts.target, f)));
   const workflowYaml = generateWorkflow(detected, opts.strategy, npmLocked);
   const deployConfig = generateDeployConfig(detected);
+  // A deploy.yml or vercel.json with other text is somebody's work: never write over it.
+  const own = ([[".github/workflows/deploy.yml", workflowYaml], ["vercel.json", deployConfig]] as const)
+    .filter(([file, text]) => existsSync(join(opts.target, file)) && readFileSync(join(opts.target, file), "utf8") !== text)
+    .map(([file]) => file);
+  if (own.length > 0) {
+    results.push({ step: "generate", ok: false, detail: `the target has its own ${own.join(" and ")}, so nothing was written: merge by hand, or move it away and run again` });
+    return { ok: false, steps: results };
+  }
   let written: { workflowPath: string; configPath: string };
   try {
     written = writeWorkflowAtomic(opts.target, workflowYaml, deployConfig);
