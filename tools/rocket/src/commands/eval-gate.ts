@@ -8,8 +8,8 @@
  *
  * `--seed-baseline` → `node eval/dist/gate.js --seed-baseline` (writes the committed eval/baseline.json).
  * `--baseline <f>`  → `node eval/dist/gate.js --baseline <f> [--candidate <f>] [--floor <n>]` (the gate).
- * Exit code propagates: a regression → non-zero (the red-blocking gate). The D8 split notice (deterministic
- * half runs $0; Claude judge lights when CLAUDE_CODE_OAUTH_TOKEN is set) is surfaced in the summary.
+ * Exit code propagates: a regression → non-zero (the red-blocking gate). The summary says that no
+ * Claude judge runs yet (D8).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -28,11 +28,6 @@ export interface EvalGateOptions {
   readonly floor?: number;
   /** seed mode — run the deterministic golden tasks once and write the committed baseline (E1d). */
   readonly seedBaseline?: boolean;
-}
-
-/** Whether the Claude half can run (token present). D8: deterministic half runs at $0 without it. */
-function claudeHalfAvailable(): boolean {
-  return Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN && process.env.CLAUDE_CODE_OAUTH_TOKEN.length > 0);
 }
 
 /** Locate the compiled gate (eval/dist/gate.js) relative to the repo root (dist/cli.js → ../../../eval/dist/gate.js). */
@@ -59,7 +54,6 @@ export function runEvalGate(opts: EvalGateOptions): CommandResult {
   if (opts.candidate !== undefined && opts.candidate.trim().length === 0) {
     return errorResult("eval-gate", "--candidate is empty (pass a scores file, or leave the flag out to grade rocket's own golden tasks).");
   }
-  const claude = claudeHalfAvailable();
   const floor = opts.floor ?? 0.8;
   const gate = gatePath();
 
@@ -100,13 +94,13 @@ export function runEvalGate(opts: EvalGateOptions): CommandResult {
   return {
     command: "eval-gate",
     ok,
-    summary: `eval-gate: ${ok ? "PASS" : "FAIL"} — dual threshold (absolute floor ${floor} AND Welch's-t delta vs rolling baseline; block on REGRESSION not floor alone — HOUSE LAW 2). Deterministic half $0; Claude judge ${claude ? "ENABLED" : "DARK (set CLAUDE_CODE_OAUTH_TOKEN — D8)"}.`,
+    summary: `eval-gate: ${ok ? "PASS" : "FAIL"} — dual threshold (absolute floor ${floor} AND Welch's-t delta vs rolling baseline; block on REGRESSION not floor alone — HOUSE LAW 2). Deterministic half $0; no Claude judge runs: it is not built yet (D8).`,
     data: {
       baseline: opts.baseline ?? "eval/baseline.json",
       floor,
-      scorerMix: "60% deterministic / 30% LLM-judge / 10% human",
+      scorerMix: "100% deterministic today; planned: 60% deterministic / 30% LLM-judge / 10% human",
       noSelfGrading: true,
-      claudeHalf: claude ? "enabled" : "deferred (D8 — deterministic half still runs at $0)",
+      claudeHalf: "deferred (D8 — deterministic half still runs at $0)",
       gate: "acceptance-test-green && no-regression",
       result: parsed,
     },

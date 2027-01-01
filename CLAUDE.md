@@ -10,7 +10,7 @@ AGENTS.md, imported above, has the tools, the build and test commands, the house
 
 ## HOUSE LAWS 2 and 3: more detail (full text and reasons in `brain/OPINIONS.md`)
 
-- **2, eval-gated CI.** The absolute floor catches catastrophic drops; the Welch's-t delta catches slow drift. ~60/30/10 deterministic/judge/human.
+- **2, eval-gated CI.** The absolute floor catches catastrophic drops; the Welch's-t delta catches slow drift. ~60/30/10 deterministic/judge/human (today 100/0/0).
 - **3, Vercel.** "Require Verified Commits" may be on only if every commit is signed. Written in blood: 8-day stale prod (assumed-firing hook), total outage (verified-commits), duplicate-cancel on Hobby (hook + Git integration). Vercel auto-deploys on push to main.
 
 ## Dogfood your own taste
